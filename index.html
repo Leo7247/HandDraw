@@ -1,533 +1,1744 @@
 <!DOCTYPE html>
-<html lang="zh-TW">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>Hand Draw - Draw with AR</title>
-  <style>
-    body {
-      margin: 0;
-      padding: 0;
-      overflow: hidden;
-      background: #000;
-      font-family: system-ui, sans-serif;
-    }
-    #container {
-      position: relative;
-      width: 100vw;
-      height: 100vh;
-    }
-    video, canvas {
-      position: absolute;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-    }
-    /* Mirror the display */
-    video, canvas {
-      transform: scaleX(-1);
-    }
-  </style>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>AirCanvas AR — Spatial Drawing Studio</title>
 
+  <!-- Tailwind CSS for responsive layout utilities -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Font: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- MediaPipe Hands & Utilities (jsDelivr CDNs) -->
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+  <style>
+    :root {
+      --glass-bg: rgba(18, 20, 28, 0.56);
+      --glass-bg-hover: rgba(38, 42, 58, 0.72);
+      --glass-border: rgba(255, 255, 255, 0.16);
+      --glass-highlight: rgba(255, 255, 255, 0.28);
+      --accent-glow: rgba(56, 189, 248, 0.45);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #090b10;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      color: #f8fafc;
+      touch-action: none;
+    }
+
+    /* Fullscreen Viewport Stage */
+    #stage {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: #090b10;
+    }
+
+    /* Camera Feed */
+    #video {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transition: transform 0.3s ease, opacity 0.35s ease;
+    }
+
+    #video.mirrored {
+      transform: scaleX(-1);
+    }
+
+    /* Background Mode Overlay (Dimmed AR, Dark Studio, Whiteboard) */
+    #bg-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      transition: background-color 0.35s ease, opacity 0.35s ease;
+      background-color: rgba(0, 0, 0, 0);
+    }
+
+    #bg-overlay.mode-ar-dim {
+      background-color: rgba(6, 8, 14, 0.55);
+    }
+
+    #bg-overlay.mode-dark {
+      background-color: #0b0e17;
+      background-image:
+        radial-gradient(circle at 20% 20%, rgba(56, 189, 248, 0.08), transparent 45%),
+        radial-gradient(circle at 80% 80%, rgba(168, 85, 247, 0.08), transparent 45%);
+    }
+
+    #bg-overlay.mode-whiteboard {
+      background-color: #f8fafc;
+      background-image: radial-gradient(rgba(15, 23, 42, 0.08) 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+
+    /* Dual-Canvas Pipeline */
+    #draw-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+      touch-action: none;
+    }
+
+    #overlay-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 40;
+    }
+
+    /* VisionOS / Spatial Glassmorphism Panels */
+    .glass-panel {
+      background: var(--glass-bg);
+      backdrop-filter: blur(18px) saturate(160%);
+      -webkit-backdrop-filter: blur(18px) saturate(160%);
+      border: 1px solid var(--glass-border);
+      box-shadow:
+        0 12px 36px rgba(0, 0, 0, 0.38),
+        inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    }
+
+    /* HUD Interactive Buttons */
+    .hud-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.375rem;
+      border-radius: 9999px;
+      color: rgba(248, 250, 252, 0.88);
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+                  background-color 0.16s ease,
+                  border-color 0.16s ease,
+                  box-shadow 0.16s ease,
+                  color 0.16s ease;
+      cursor: pointer;
+    }
+
+    .hud-btn:hover,
+    .hud-btn.ar-hover {
+      background: rgba(255, 255, 255, 0.16);
+      border-color: rgba(255, 255, 255, 0.32);
+      color: #ffffff;
+      transform: scale(1.06);
+      box-shadow: 0 0 18px rgba(56, 189, 248, 0.28);
+    }
+
+    .hud-btn:active {
+      transform: scale(0.96);
+    }
+
+    .hud-btn.active {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.32), rgba(129, 140, 248, 0.32));
+      border-color: rgba(125, 211, 252, 0.7);
+      color: #ffffff;
+      box-shadow: 0 0 20px rgba(56, 189, 248, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+    }
+
+    .hud-btn.danger:hover,
+    .hud-btn.danger.ar-hover {
+      background: rgba(239, 68, 68, 0.28);
+      border-color: rgba(248, 113, 113, 0.6);
+      box-shadow: 0 0 18px rgba(239, 68, 68, 0.35);
+    }
+
+    .hud-btn:disabled {
+      opacity: 0.35;
+      pointer-events: none;
+    }
+
+    /* Color Swatches */
+    .color-swatch {
+      width: 30px;
+      height: 30px;
+      border-radius: 9999px;
+      border: 2px solid rgba(255, 255, 255, 0.25);
+      transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+      cursor: pointer;
+      position: relative;
+    }
+
+    .color-swatch:hover,
+    .color-swatch.ar-hover {
+      transform: scale(1.16);
+      border-color: #ffffff;
+    }
+
+    .color-swatch.active {
+      transform: scale(1.15);
+      border-color: #ffffff;
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.65), 0 4px 12px rgba(0, 0, 0, 0.4);
+    }
+
+    /* HUD Hide Transition */
+    .hud-layer {
+      transition: opacity 0.28s ease, transform 0.28s ease;
+    }
+
+    .hud-hidden .hud-collapsible {
+      opacity: 0;
+      pointer-events: none !important;
+      transform: translateY(-8px) scale(0.98);
+    }
+
+    /* Camera Flash Effect */
+    #flash-overlay {
+      position: fixed;
+      inset: 0;
+      background: #ffffff;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 90;
+      transition: opacity 0.12s ease-out;
+    }
+
+    #flash-overlay.flash {
+      opacity: 0.85;
+      transition: none;
+    }
+
+    /* Custom Range Slider */
+    input[type="range"].glass-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      background: rgba(255, 255, 255, 0.18);
+      height: 6px;
+      border-radius: 9999px;
+      outline: none;
+    }
+
+    input[type="range"].glass-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #38bdf8;
+      border: 2px solid #ffffff;
+      cursor: pointer;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.7);
+    }
+
+    /* Air-Touch Ripple Animation */
+    @keyframes arRipple {
+      0% { transform: translate(-50%, -50%) scale(0.3); opacity: 0.9; }
+      100% { transform: translate(-50%, -50%) scale(1.9); opacity: 0; }
+    }
+
+    .ar-ripple {
+      position: fixed;
+      width: 44px;
+      height: 44px;
+      border-radius: 9999px;
+      border: 2px solid #38bdf8;
+      background: rgba(56, 189, 248, 0.2);
+      pointer-events: none;
+      z-index: 80;
+      animation: arRipple 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    /* Subtle Pulse for Status Dot */
+    @keyframes pulseSoft {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+    .status-dot-pulse {
+      animation: pulseSoft 1.8s infinite ease-in-out;
+    }
+
+    /* Hide scrollbars on compact mobile toolbars */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
 </head>
 <body>
-  <div id="container">
-    <video id="video" autoplay playsinline></video>
-    <canvas id="canvas"></canvas>
+  <div id="stage">
+    <!-- 1. AR Camera Feed -->
+    <video id="video" class="mirrored" autoplay playsinline muted></video>
+
+    <!-- 2. Background Mode Layer -->
+    <div id="bg-overlay"></div>
+
+    <!-- 3. Persistent Drawing Canvas -->
+    <canvas id="draw-canvas"></canvas>
+
+    <!-- 4. Live Overlay Canvas (Hand Skeleton, Cursor, Dwell Ring, Active Shape Preview) -->
+    <canvas id="overlay-canvas"></canvas>
+
+    <!-- Camera Flash Overlay -->
+    <div id="flash-overlay"></div>
+
+    <!-- ==================== HUD LAYER ==================== -->
+    <div id="hud-root" class="fixed inset-0 pointer-events-none z-30">
+
+      <!-- TOP FLOATING TOOLBAR -->
+      <header class="hud-layer hud-collapsible fixed top-3 left-1/2 -translate-x-1/2 z-30 max-w-[96vw] pointer-events-auto">
+        <div class="glass-panel rounded-full px-2.5 py-2 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar">
+
+          <!-- Brand Badge (Desktop) -->
+          <div class="hidden lg:flex items-center gap-2 pl-2 pr-3 border-r border-white/15">
+            <div class="w-7 h-7 rounded-full bg-gradient-to-tr from-sky-400 to-indigo-500 flex items-center justify-center shadow-lg shadow-sky-500/30">
+              <svg class="w-4 h-4 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 19l7-7 3 3-7 7-3-3z"></path>
+                <path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"></path>
+                <path d="M2 2l7.586 7.586"></path>
+              </svg>
+            </div>
+            <span class="text-xs font-semibold tracking-wide text-white/95 whitespace-nowrap">AirCanvas <span class="text-sky-400">AR</span></span>
+          </div>
+
+          <!-- Primary Modes: Brush, Shapes, Eraser -->
+          <div class="flex items-center gap-1">
+            <button id="btn-mode-draw" data-ar-clickable="true" class="hud-btn active px-3 py-2 text-xs font-medium" title="Brush Mode">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>
+              </svg>
+              <span class="hidden sm:inline">Brush</span>
+            </button>
+
+            <button id="btn-mode-shape" data-ar-clickable="true" class="hud-btn px-3 py-2 text-xs font-medium" title="Shapes Mode">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="8" height="8" rx="1.5"/>
+                <circle cx="17" cy="17" r="4"/>
+                <path d="M14 4l7 0-3.5 6z"/>
+              </svg>
+              <span class="hidden sm:inline">Shapes</span>
+            </button>
+
+            <button id="btn-mode-erase" data-ar-clickable="true" class="hud-btn px-3 py-2 text-xs font-medium" title="Eraser Mode">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/>
+                <path d="M22 21H7"/>
+                <path d="m5 11 9 9"/>
+              </svg>
+              <span class="hidden sm:inline">Eraser</span>
+            </button>
+          </div>
+
+          <div class="w-px h-6 bg-white/15 mx-0.5 shrink-0"></div>
+
+          <!-- Contextual Sub-bar: Brush Styles (Visible in Brush Mode) -->
+          <div id="brush-style-bar" class="flex items-center gap-1">
+            <button data-brush="classic" data-ar-clickable="true" class="hud-btn active px-2.5 py-1.5 text-[11px] font-medium" title="Classic Pen">Classic</button>
+            <button data-brush="neon" data-ar-clickable="true" class="hud-btn px-2.5 py-1.5 text-[11px] font-medium" title="Neon Glow">Neon</button>
+            <button data-brush="rainbow" data-ar-clickable="true" class="hud-btn px-2.5 py-1.5 text-[11px] font-medium" title="Rainbow Hue">Rainbow</button>
+            <button data-brush="highlighter" data-ar-clickable="true" class="hud-btn px-2.5 py-1.5 text-[11px] font-medium" title="Highlighter">Marker</button>
+            <button data-brush="sparkle" data-ar-clickable="true" class="hud-btn px-2.5 py-1.5 text-[11px] font-medium" title="Sparkle Spray">Sparkle</button>
+          </div>
+
+          <!-- Contextual Sub-bar: Shape Picker Trigger (Visible in Shape Mode) -->
+          <div id="shape-quick-bar" class="hidden items-center gap-1">
+            <button id="btn-open-shapes" data-ar-clickable="true" class="hud-btn px-3 py-1.5 text-xs font-medium">
+              <span id="active-shape-label">Line</span>
+              <svg class="w-3.5 h-3.5 opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <button id="btn-shape-fill" data-ar-clickable="true" class="hud-btn px-2.5 py-1.5 text-[11px] font-medium" title="Toggle Fill or Outline">Outline</button>
+          </div>
+
+          <div class="w-px h-6 bg-white/15 mx-0.5 shrink-0"></div>
+
+          <!-- Actions: Undo, Redo, Clear, Snapshot -->
+          <div class="flex items-center gap-1">
+            <button id="btn-undo" data-ar-clickable="true" class="hud-btn w-9 h-9" title="Undo (Ctrl+Z)" disabled>
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>
+              </svg>
+            </button>
+            <button id="btn-redo" data-ar-clickable="true" class="hud-btn w-9 h-9" title="Redo (Ctrl+Y)" disabled>
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7"/>
+              </svg>
+            </button>
+            <button id="btn-clear" data-ar-clickable="true" class="hud-btn danger w-9 h-9" title="Clear Canvas">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>
+              </svg>
+            </button>
+            <button id="btn-export" data-ar-clickable="true" class="hud-btn px-3 h-9 text-xs font-medium bg-sky-500/25 border-sky-400/40" title="Save Snapshot PNG">
+              <svg class="w-4 h-4 text-sky-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/>
+                <circle cx="12" cy="13" r="3"/>
+              </svg>
+              <span class="hidden md:inline">Save</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <!-- SHAPE SELECTOR POPOVER -->
+      <div id="shape-popover" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-40 pointer-events-auto">
+        <div class="glass-panel rounded-3xl p-4 w-[310px] sm:w-[340px]">
+          <div class="flex items-center justify-between mb-3">
+            <span class="text-xs font-semibold uppercase tracking-wider text-white/75">Select Shape</span>
+            <button id="btn-close-shapes" data-ar-clickable="true" class="hud-btn w-7 h-7 text-xs">✕</button>
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <button data-shape="line" data-ar-clickable="true" class="hud-btn active flex-col py-3 rounded-2xl text-xs">
+              <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="5" y1="19" x2="19" y2="5"/></svg>
+              <span>Line</span>
+            </button>
+            <button data-shape="arrow" data-ar-clickable="true" class="hud-btn flex-col py-3 rounded-2xl text-xs">
+              <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="5" y1="19" x2="19" y2="5"/><polyline points="10 5 19 5 19 14"/></svg>
+              <span>Arrow</span>
+            </button>
+            <button data-shape="rect" data-ar-clickable="true" class="hud-btn flex-col py-3 rounded-2xl text-xs">
+              <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="4" y="5" width="16" height="14" rx="2"/></svg>
+              <span>Rect</span>
+            </button>
+            <button data-shape="circle" data-ar-clickable="true" class="hud-btn flex-col py-3 rounded-2xl text-xs">
+              <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="8"/></svg>
+              <span>Circle</span>
+            </button>
+            <button data-shape="triangle" data-ar-clickable="true" class="hud-btn flex-col py-3 rounded-2xl text-xs">
+              <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="12 4 21 19 3 19"/></svg>
+              <span>Triangle</span>
+            </button>
+            <button data-shape="star" data-ar-clickable="true" class="hud-btn flex-col py-3 rounded-2xl text-xs">
+              <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+              <span>Star</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- LEFT FLOATING DOCK (Colors, Size, Opacity) -->
+      <aside class="hud-layer hud-collapsible fixed left-3 top-1/2 -translate-y-1/2 z-30 pointer-events-auto">
+        <div class="glass-panel rounded-3xl p-2.5 flex flex-col items-center gap-2.5">
+          <!-- Quick Vibrant Swatches -->
+          <div id="quick-swatches" class="flex flex-col items-center gap-2">
+            <button data-color="#38BDF8" data-ar-clickable="true" class="color-swatch active" style="background:#38BDF8" title="Sky Cyan"></button>
+            <button data-color="#FF3B30" data-ar-clickable="true" class="color-swatch" style="background:#FF3B30" title="Crimson Red"></button>
+            <button data-color="#34C759" data-ar-clickable="true" class="color-swatch" style="background:#34C759" title="Emerald Green"></button>
+            <button data-color="#FFD60A" data-ar-clickable="true" class="color-swatch" style="background:#FFD60A" title="Solar Yellow"></button>
+            <button data-color="#EC4899" data-ar-clickable="true" class="color-swatch" style="background:#EC4899" title="Hot Pink"></button>
+            <button data-color="#FFFFFF" data-ar-clickable="true" class="color-swatch" style="background:#FFFFFF" title="Pure White"></button>
+          </div>
+
+          <!-- Custom Palette Button -->
+          <button id="btn-open-palette" data-ar-clickable="true" class="hud-btn w-8 h-8 rounded-full" title="Custom 16-Color Palette"
+            style="background: conic-gradient(from 0deg, #ff3b30, #ffd60a, #34c759, #38bdf8, #a855f7, #ff3b30);">
+            <span class="w-3.5 h-3.5 rounded-full bg-slate-900/80 border border-white/60"></span>
+          </button>
+
+          <div class="w-6 h-px bg-white/15"></div>
+
+          <!-- Size Presets (S, M, L, XL) -->
+          <div class="flex flex-col items-center gap-1.5">
+            <button data-size="4" data-ar-clickable="true" class="hud-btn w-8 h-8 text-[10px] font-bold" title="Small Size">S</button>
+            <button data-size="10" data-ar-clickable="true" class="hud-btn active w-8 h-8 text-[10px] font-bold" title="Medium Size">M</button>
+            <button data-size="22" data-ar-clickable="true" class="hud-btn w-8 h-8 text-[10px] font-bold" title="Large Size">L</button>
+            <button data-size="42" data-ar-clickable="true" class="hud-btn w-8 h-8 text-[10px] font-bold" title="XL Size">XL</button>
+          </div>
+
+          <div class="w-6 h-px bg-white/15"></div>
+
+          <!-- Opacity Quick Toggle -->
+          <button id="btn-opacity" data-ar-clickable="true" class="hud-btn w-9 h-8 text-[10px] font-semibold" title="Cycle Opacity (100% / 60% / 30%)">
+            100%
+          </button>
+        </div>
+      </aside>
+
+      <!-- CUSTOM COLOR PALETTE POPOVER -->
+      <div id="palette-popover" class="hidden fixed left-20 top-1/2 -translate-y-1/2 z-40 pointer-events-auto">
+        <div class="glass-panel rounded-3xl p-4 w-[240px]">
+          <div class="flex items-center justify-between mb-3">
+            <span class="text-xs font-semibold uppercase tracking-wider text-white/75">Color Palette</span>
+            <button id="btn-close-palette" data-ar-clickable="true" class="hud-btn w-7 h-7 text-xs">✕</button>
+          </div>
+          <div id="palette-grid" class="grid grid-cols-4 gap-2.5 mb-3">
+            <!-- Populated by JS -->
+          </div>
+          <div class="pt-2.5 border-t border-white/15 flex items-center justify-between gap-2">
+            <label for="native-color-picker" class="text-xs text-white/75">Custom:</label>
+            <input id="native-color-picker" type="color" value="#38BDF8" class="w-10 h-7 rounded cursor-pointer bg-transparent border-0" />
+          </div>
+          <div class="pt-2.5 mt-2 border-t border-white/15">
+            <div class="flex items-center justify-between text-[11px] text-white/75 mb-1">
+              <span>Fine Size</span>
+              <span id="size-readout">10px</span>
+            </div>
+            <input id="size-slider" type="range" min="2" max="64" value="10" class="glass-slider w-full" />
+          </div>
+        </div>
+      </div>
+
+      <!-- BOTTOM-RIGHT COMPACT CONTROLS -->
+      <div class="fixed bottom-3 right-3 z-30 flex items-center gap-1.5 pointer-events-auto">
+        <div class="hud-layer hud-collapsible glass-panel rounded-full px-2 py-1.5 flex items-center gap-1">
+          <!-- Background Mode Cycle -->
+          <button id="btn-bg-mode" data-ar-clickable="true" class="hud-btn px-2.5 h-8 text-[11px] font-medium" title="Cycle Background Mode">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/></svg>
+            <span id="bg-mode-label" class="hidden sm:inline">AR</span>
+          </button>
+
+          <!-- Hand Skeleton Toggle -->
+          <button id="btn-skeleton" data-ar-clickable="true" class="hud-btn active w-8 h-8" title="Toggle Hand Skeleton">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"/>
+              <path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>
+            </svg>
+          </button>
+
+          <!-- Stabilizer / Smoothing Toggle -->
+          <button id="btn-smooth" data-ar-clickable="true" class="hud-btn active w-8 h-8" title="Toggle Stroke Stabilizer">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 12c3-6 7-6 10 0s7 6 10 0"/></svg>
+          </button>
+
+          <!-- Sound Toggle -->
+          <button id="btn-sound" data-ar-clickable="true" class="hud-btn active w-8 h-8" title="Toggle UI Click Sound">
+            <svg id="icon-sound-on" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+            </svg>
+            <svg id="icon-sound-off" class="w-4 h-4 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>
+            </svg>
+          </button>
+
+          <!-- Mirror Camera Toggle -->
+          <button id="btn-mirror" data-ar-clickable="true" class="hud-btn active w-8 h-8" title="Toggle Camera Mirror">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3v18"/><path d="m8 7-5 5 5 5"/><path d="m16 7 5 5-5 5"/>
+            </svg>
+          </button>
+
+          <!-- Help / Gestures Modal -->
+          <button id="btn-help" data-ar-clickable="true" class="hud-btn w-8 h-8 text-xs font-bold" title="Gesture Guide & Help">?</button>
+        </div>
+
+        <!-- Always-Visible Hide/Show HUD Toggle -->
+        <button id="btn-toggle-hud" data-ar-clickable="true" class="glass-panel hud-btn w-10 h-10" title="Hide / Show HUD">
+          <svg id="icon-eye-open" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+          <svg id="icon-eye-closed" class="w-4 h-4 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
+        </button>
+      </div>
+
+      <!-- BOTTOM-CENTER LIVE STATUS PILL -->
+      <div class="hud-layer hud-collapsible fixed bottom-3 left-1/2 -translate-x-1/2 z-30 pointer-events-none">
+        <div class="glass-panel rounded-full px-4 py-1.5 flex items-center gap-2.5 max-w-[90vw]">
+          <span id="status-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400 status-dot-pulse shrink-0"></span>
+          <span id="status-text" class="text-xs font-medium text-white/90 truncate">Initializing AR Hand Tracking...</span>
+        </div>
+      </div>
+
+      <!-- CAMERA FALLBACK BANNER (Shown only if camera fails or denied) -->
+      <div id="camera-fallback-banner" class="hidden fixed top-20 right-3 z-35 pointer-events-auto max-w-xs">
+        <div class="glass-panel rounded-2xl p-3.5 border-amber-400/40">
+          <div class="flex items-start gap-2.5">
+            <div class="w-8 h-8 rounded-full bg-amber-500/20 text-amber-300 flex items-center justify-center shrink-0">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            </div>
+            <div class="flex-1">
+              <p class="text-xs font-semibold text-white">Camera Unavailable</p>
+              <p class="text-[11px] text-white/70 mt-0.5 leading-relaxed">Draw immediately with mouse or touch in Studio Mode, or retry camera access.</p>
+              <div class="flex items-center gap-2 mt-2.5">
+                <button id="btn-retry-camera" data-ar-clickable="true" class="hud-btn active px-3 py-1 text-[11px] font-medium">Retry Camera</button>
+                <button id="btn-dismiss-banner" data-ar-clickable="true" class="hud-btn px-2.5 py-1 text-[11px]">Dismiss</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- CLEAR CONFIRMATION MODAL -->
+      <div id="clear-modal" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 pointer-events-auto">
+        <div class="glass-panel rounded-3xl p-6 max-w-sm w-full text-center">
+          <div class="w-12 h-12 rounded-2xl bg-red-500/20 border border-red-400/40 text-red-400 flex items-center justify-center mx-auto mb-3">
+            <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+          </div>
+          <h2 class="text-base font-semibold text-white">Clear Entire Canvas?</h2>
+          <p class="text-xs text-white/70 mt-1.5">This removes all strokes and shapes. You can still press Undo to restore them.</p>
+          <div class="flex items-center justify-center gap-3 mt-5">
+            <button id="btn-clear-cancel" data-ar-clickable="true" class="hud-btn px-5 py-2.5 text-xs font-medium">Cancel</button>
+            <button id="btn-clear-confirm" data-ar-clickable="true" class="hud-btn danger px-5 py-2.5 text-xs font-semibold bg-red-500/30 border-red-400/50">Yes, Clear</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- HELP / GESTURES MODAL -->
+      <div id="help-modal" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 pointer-events-auto">
+        <div class="glass-panel rounded-3xl p-6 max-w-md w-full">
+          <div class="flex items-center justify-between mb-4">
+            <h2 class="text-base font-semibold text-white">AirCanvas AR — Gesture Guide</h2>
+            <button id="btn-close-help" data-ar-clickable="true" class="hud-btn w-8 h-8 text-xs">✕</button>
+          </div>
+          <div class="space-y-3 text-xs text-white/85">
+            <div class="flex items-start gap-3 p-3 rounded-2xl bg-white/5 border border-white/10">
+              <span class="text-lg">🤏</span>
+              <div>
+                <p class="font-semibold text-white">Pinch (Thumb + Index) to Draw</p>
+                <p class="text-white/65 mt-0.5">Bring your thumb and index fingertip together to draw smooth strokes or drag out shapes. Release to lift the pen.</p>
+              </div>
+            </div>
+            <div class="flex items-start gap-3 p-3 rounded-2xl bg-white/5 border border-white/10">
+              <span class="text-lg">☝️</span>
+              <div>
+                <p class="font-semibold text-white">Hover to Air-Click Buttons</p>
+                <p class="text-white/65 mt-0.5">Point your index finger over any HUD button and hold for half a second until the cyan ring completes.</p>
+              </div>
+            </div>
+            <div class="flex items-start gap-3 p-3 rounded-2xl bg-white/5 border border-white/10">
+              <span class="text-lg">🖱️</span>
+              <div>
+                <p class="font-semibold text-white">Hybrid Mouse & Touch Support</p>
+                <p class="text-white/65 mt-0.5">Click any button or draw directly on the canvas with your mouse, stylus, or touchscreen anytime.</p>
+              </div>
+            </div>
+          </div>
+          <button id="btn-help-gotit" data-ar-clickable="true" class="hud-btn active w-full py-2.5 mt-5 text-xs font-semibold">Got It</button>
+        </div>
+      </div>
+
+      <!-- TOAST NOTIFICATION -->
+      <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 opacity-0 pointer-events-none transition-all duration-300 translate-y-2">
+        <div class="glass-panel rounded-full px-4 py-2 text-xs font-medium text-white flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+          <span id="toast-msg">Saved!</span>
+        </div>
+      </div>
+
+    </div>
   </div>
 
   <script>
-    // ==================== Basic Setup ====================
-    const videoElement = document.getElementById('video');
-    const canvasElement = document.getElementById('canvas');
-    const canvasCtx = canvasElement.getContext('2d');
+    (() => {
+      'use strict';
 
-    // Drawing States
-    let paths = []; 
-    let currentPath = null;
-    let isDrawing = false;
-    
-    // Tool States
-    let currentColor = '#FF3B30';
-    let currentMode = 'draw'; 
-    let currentPenSize = 5;
-    let currentEraserSize = 40;
-    let lastClickTime = 0;
-    
-    // Shape States
-    let activeShape = null; 
-    let isShapeDragging = false;
-    let selectedShapeType = 'line';
-    
-    // UI Modals
-    let showClearConfirm = false;
-    let showShapeMenu = false;
-    let showColorMenu = false; 
-    let tempMenuShape = 'line';
+      // ==================== DOM REFERENCES ====================
+      const videoEl = document.getElementById('video');
+      const bgOverlay = document.getElementById('bg-overlay');
+      const drawCanvas = document.getElementById('draw-canvas');
+      const drawCtx = drawCanvas.getContext('2d');
+      const overlayCanvas = document.getElementById('overlay-canvas');
+      const overlayCtx = overlayCanvas.getContext('2d');
+      const hudRoot = document.getElementById('hud-root');
+      const flashOverlay = document.getElementById('flash-overlay');
 
-    // 16-Color AR Palette
-    const colorPalette = [
-      '#FF1493', '#9400D3', '#4B0082', '#0000FF',
-      '#00BFFF', '#00FA9A', '#32CD32', '#FFD700',
-      '#FF8C00', '#FF0000', '#8B4513', '#A9A9A9',
-      '#FFFFFF', '#FFB6C1', '#008080', '#000000'
-    ];
-    const colorMenuBtns = [];
-    const shapeMenuBtns = [];
+      // Status & Notifications
+      const statusDot = document.getElementById('status-dot');
+      const statusText = document.getElementById('status-text');
+      const cameraBanner = document.getElementById('camera-fallback-banner');
+      const toastEl = document.getElementById('toast');
+      const toastMsg = document.getElementById('toast-msg');
 
-    // AR Main UI Setup
-    const buttonRadius = 32;
-    const uiConfigs = [
-      { id: 'red', color: '#FF3B30', type: 'color', label: 'Red' },
-      { id: 'green', color: '#34C759', type: 'color', label: 'Green' },
-      { id: 'blue', color: '#007AFF', type: 'color', label: 'Blue' },
-      { id: 'yellow', color: '#FFD60A', type: 'color', label: 'Yellow' },
-      { id: 'custom_color', color: '#9C27B0', type: 'custom_color', label: 'Custom' },
-      { id: 'erase', color: '#FFFFFF', type: 'erase', label: 'Erase' },
-      { id: 'clear', color: '#FFFFFF', type: 'clear', label: 'Clear' },
-      { id: 'size_s', color: '#AAAAAA', type: 'size', value: 10, label: 'Small' },
-      { id: 'size_m', color: '#AAAAAA', type: 'size', value: 40, label: 'Med' },
-      { id: 'size_l', color: '#AAAAAA', type: 'size', value: 80, label: 'Large' },
-      { id: 'shape_menu', color: '#FF9500', type: 'open_shape_menu', label: 'Shapes' }
-    ];
+      // Toolbars & Popovers
+      const brushStyleBar = document.getElementById('brush-style-bar');
+      const shapeQuickBar = document.getElementById('shape-quick-bar');
+      const shapePopover = document.getElementById('shape-popover');
+      const palettePopover = document.getElementById('palette-popover');
+      const clearModal = document.getElementById('clear-modal');
+      const helpModal = document.getElementById('help-modal');
 
-    // Helper: Opposite Color Outline
-    function getOppositeColor(hex) {
-      if (hex.startsWith('#')) hex = hex.slice(1);
-      if (hex.length === 3) hex = hex.split('').map(c => c + c).join('');
-      let r = parseInt(hex.slice(0, 2), 16);
-      let g = parseInt(hex.slice(2, 4), 16);
-      let b = parseInt(hex.slice(4, 6), 16);
-      if (isNaN(r) || isNaN(g) || isNaN(b)) return '#FFFFFF'; 
-      
-      r = (255 - r).toString(16).padStart(2, '0');
-      g = (255 - g).toString(16).padStart(2, '0');
-      b = (255 - b).toString(16).padStart(2, '0');
-      return '#' + r + g + b;
-    }
+      // ==================== APPLICATION STATE ====================
+      const state = {
+        mode: 'draw',            // 'draw' | 'shape' | 'erase'
+        brushStyle: 'classic',   // 'classic' | 'neon' | 'rainbow' | 'highlighter' | 'sparkle'
+        shapeType: 'line',       // 'line' | 'arrow' | 'rect' | 'circle' | 'triangle' | 'star'
+        shapeFilled: false,
+        color: '#38BDF8',
+        penSize: 10,
+        eraserSize: 32,
+        opacity: 1.0,
+        bgModeIndex: 0,          // 0: AR, 1: Dimmed AR, 2: Dark Studio, 3: Whiteboard
+        showSkeleton: true,
+        smoothing: true,
+        soundEnabled: true,
+        mirrored: true,
+        hudHidden: false,
+        cameraReady: false
+      };
 
-    // Helper: Text with dark outline
-    function drawText(ctx, text, x, y, font, color) {
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.scale(-1, 1); 
-      ctx.font = font;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.strokeStyle = '#000000';
-      ctx.lineWidth = 3;
-      ctx.strokeText(text, 0, 0);
-      ctx.fillStyle = color;
-      ctx.fillText(text, 0, 0);
-      ctx.restore();
-    }
+      const BG_MODES = [
+        { id: 'ar', label: 'AR', className: '' },
+        { id: 'ar-dim', label: 'Dim AR', className: 'mode-ar-dim' },
+        { id: 'dark', label: 'Dark', className: 'mode-dark' },
+        { id: 'whiteboard', label: 'Board', className: 'mode-whiteboard' }
+      ];
 
-    // Draw Shapes
-    function drawShape(ctx, shape) {
-      ctx.beginPath();
-      ctx.strokeStyle = shape.color;
-      ctx.lineWidth = shape.size;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
+      const OPACITY_LEVELS = [1.0, 0.6, 0.3];
 
-      if (shape.type === 'line') {
-        ctx.moveTo(shape.x1, shape.y1);
-        ctx.lineTo(shape.x2, shape.y2);
-      } else if (shape.type === 'square') {
-        ctx.rect(shape.x1, shape.y1, shape.x2 - shape.x1, shape.y2 - shape.y1);
-      } else if (shape.type === 'circle') {
-        const cx = (shape.x1 + shape.x2) / 2;
-        const cy = (shape.y1 + shape.y2) / 2;
-        const r = Math.hypot(shape.x2 - shape.x1, shape.y2 - shape.y1) / 2;
-        if (r > 0) ctx.arc(cx, cy, r, 0, 2 * Math.PI);
-      }
-      ctx.stroke();
-    }
+      const PALETTE_16 = [
+        '#FF3B30', '#FF9500', '#FFD60A', '#34C759',
+        '#00C7BE', '#38BDF8', '#007AFF', '#5856D6',
+        '#AF52DE', '#EC4899', '#F43F5E', '#A16207',
+        '#FFFFFF', '#CBD5E1', '#64748B', '#0F172A'
+      ];
 
-    // Redraw all stored paths and baked shapes (FIXED: Crash proofed)
-    function redrawPaths() {
-      for (const item of paths) {
-        if (item.isShape) { 
-          // Safely handles stamped shapes
-          drawShape(canvasCtx, item);
-        } else {
-          // Safely handles freehand drawings
-          if (!item.points || item.points.length < 2) continue; 
-          
-          canvasCtx.beginPath();
-          canvasCtx.moveTo(item.points[0].x, item.points[0].y);
-          for (let i = 1; i < item.points.length; i++) {
-            canvasCtx.lineTo(item.points[i].x, item.points[i].y);
+      // Vector History Stack (Normalized [0..1] coordinates for lossless resize/undo/redo)
+      let history = [];
+      let redoStack = [];
+      let activeStroke = null;
+      let activeShape = null;
+      let rainbowHue = 0;
+
+      // Air-Hand Tracking State
+      const handState = {
+        detected: false,
+        smoothX: 0,
+        smoothY: 0,
+        hasSmooth: false,
+        isPinching: false,
+        landmarks: null
+      };
+
+      // Air-Touch Dwell-to-Click State
+      const DWELL_TIME_MS = 450;
+      const DWELL_COOLDOWN_MS = 650;
+      const dwell = {
+        target: null,
+        startTime: 0,
+        lastTriggerTime: 0,
+        triggeredTarget: null,
+        progress: 0
+      };
+
+      // Pointer (Mouse / Touch) Drawing State
+      let isPointerDrawing = false;
+
+      // ==================== WEB AUDIO API FEEDBACK ====================
+      let audioCtx = null;
+      function playClickSound(freq = 660, duration = 0.055) {
+        if (!state.soundEnabled) return;
+        try {
+          if (!audioCtx) {
+            const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+            if (AudioContextClass) audioCtx = new AudioContextClass();
           }
-          if (item.isEraser) {
-            canvasCtx.globalCompositeOperation = 'destination-out';
-            canvasCtx.strokeStyle = 'rgba(0,0,0,1)';
+          if (!audioCtx) return;
+          if (audioCtx.state === 'suspended') audioCtx.resume();
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(freq * 1.35, audioCtx.currentTime + duration);
+          gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start();
+          osc.stop(audioCtx.currentTime + duration);
+        } catch (_) {
+          // Ignore audio context restrictions
+        }
+      }
+
+      // ==================== TOAST & STATUS HELPERS ====================
+      let toastTimer = null;
+      function showToast(message) {
+        toastMsg.textContent = message;
+        toastEl.classList.remove('opacity-0', 'translate-y-2');
+        toastEl.classList.add('opacity-100', 'translate-y-0');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toastEl.classList.add('opacity-0', 'translate-y-2');
+          toastEl.classList.remove('opacity-100', 'translate-y-0');
+        }, 2100);
+      }
+
+      function setStatus(text, colorClass = 'bg-sky-400', pulse = false) {
+        statusText.textContent = text;
+        statusDot.className = `w-2.5 h-2.5 rounded-full shrink-0 ${colorClass} ${pulse ? 'status-dot-pulse' : ''}`;
+      }
+
+      function spawnRipple(x, y) {
+        const el = document.createElement('div');
+        el.className = 'ar-ripple';
+        el.style.left = `${x}px`;
+        el.style.top = `${y}px`;
+        document.body.appendChild(el);
+        setTimeout(() => el.remove(), 450);
+      }
+
+      // ==================== CANVAS RESIZE & PIPELINE ====================
+      function resizeCanvases() {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        drawCanvas.width = w;
+        drawCanvas.height = h;
+        overlayCanvas.width = w;
+        overlayCanvas.height = h;
+        redrawAll();
+      }
+      window.addEventListener('resize', resizeCanvases);
+
+      // ==================== RENDERING ENGINE ====================
+      function getActiveSize() {
+        return state.mode === 'erase' ? state.eraserSize : state.penSize;
+      }
+
+      function renderStroke(ctx, item, w, h) {
+        const pts = item.points;
+        if (!pts || pts.length === 0) return;
+
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        if (item.isEraser) {
+          ctx.globalCompositeOperation = 'destination-out';
+          ctx.strokeStyle = 'rgba(0,0,0,1)';
+          ctx.lineWidth = item.size;
+          drawSmoothPath(ctx, pts, w, h);
+          ctx.stroke();
+          ctx.restore();
+          return;
+        }
+
+        ctx.globalCompositeOperation = 'source-over';
+        const style = item.brushStyle || 'classic';
+
+        if (style === 'neon') {
+          ctx.globalAlpha = item.opacity;
+          ctx.shadowColor = item.color;
+          ctx.shadowBlur = Math.max(14, item.size * 1.8);
+          ctx.strokeStyle = item.color;
+          ctx.lineWidth = item.size * 1.25;
+          drawSmoothPath(ctx, pts, w, h);
+          ctx.stroke();
+
+          // Bright inner white core
+          ctx.shadowBlur = 4;
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = Math.max(2, item.size * 0.42);
+          drawSmoothPath(ctx, pts, w, h);
+          ctx.stroke();
+        } else if (style === 'rainbow') {
+          ctx.globalAlpha = item.opacity;
+          ctx.lineWidth = item.size;
+          for (let i = 1; i < pts.length; i++) {
+            const p0 = pts[i - 1];
+            const p1 = pts[i];
+            ctx.beginPath();
+            ctx.moveTo(p0.x * w, p0.y * h);
+            ctx.lineTo(p1.x * w, p1.y * h);
+            ctx.strokeStyle = `hsl(${(item.baseHue + i * 4) % 360}, 95%, 60%)`;
+            ctx.stroke();
+          }
+        } else if (style === 'highlighter') {
+          ctx.globalAlpha = Math.min(0.35, item.opacity * 0.4);
+          ctx.strokeStyle = item.color;
+          ctx.lineWidth = item.size * 2.4;
+          drawSmoothPath(ctx, pts, w, h);
+          ctx.stroke();
+        } else if (style === 'sparkle') {
+          ctx.globalAlpha = item.opacity;
+          ctx.shadowColor = item.color;
+          ctx.shadowBlur = 10;
+          // Draw deterministic sparkles stored on each point
+          for (const pt of pts) {
+            if (!pt.sparkles) continue;
+            for (const sp of pt.sparkles) {
+              ctx.fillStyle = sp.white ? '#ffffff' : item.color;
+              ctx.beginPath();
+              ctx.arc(pt.x * w + sp.dx, pt.y * h + sp.dy, sp.r, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        } else {
+          // Classic smooth pen
+          ctx.globalAlpha = item.opacity;
+          ctx.strokeStyle = item.color;
+          ctx.lineWidth = item.size;
+          drawSmoothPath(ctx, pts, w, h);
+          ctx.stroke();
+        }
+
+        ctx.restore();
+      }
+
+      // Quadratic Bezier smoothing for silky strokes
+      function drawSmoothPath(ctx, pts, w, h) {
+        ctx.beginPath();
+        if (pts.length === 1) {
+          ctx.arc(pts[0].x * w, pts[0].y * h, 0.5, 0, Math.PI * 2);
+          return;
+        }
+        ctx.moveTo(pts[0].x * w, pts[0].y * h);
+        for (let i = 1; i < pts.length - 1; i++) {
+          const xc = ((pts[i].x + pts[i + 1].x) * 0.5) * w;
+          const yc = ((pts[i].y + pts[i + 1].y) * 0.5) * h;
+          ctx.quadraticCurveTo(pts[i].x * w, pts[i].y * h, xc, yc);
+        }
+        const last = pts[pts.length - 1];
+        ctx.lineTo(last.x * w, last.y * h);
+      }
+
+      function renderShape(ctx, shape, w, h) {
+        const x1 = shape.x1 * w;
+        const y1 = shape.y1 * h;
+        const x2 = shape.x2 * w;
+        const y2 = shape.y2 * h;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = shape.opacity;
+        ctx.strokeStyle = shape.color;
+        ctx.fillStyle = shape.color;
+        ctx.lineWidth = shape.size;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        if (shape.brushStyle === 'neon') {
+          ctx.shadowColor = shape.color;
+          ctx.shadowBlur = Math.max(12, shape.size * 1.5);
+        }
+
+        ctx.beginPath();
+
+        if (shape.shapeType === 'line') {
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+        } else if (shape.shapeType === 'arrow') {
+          const headLen = Math.max(16, shape.size * 2.5);
+          const angle = Math.atan2(y2 - y1, x2 - x1);
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.moveTo(x2, y2);
+          ctx.lineTo(x2 - headLen * Math.cos(angle - Math.PI / 6), y2 - headLen * Math.sin(angle - Math.PI / 6));
+          ctx.moveTo(x2, y2);
+          ctx.lineTo(x2 - headLen * Math.cos(angle + Math.PI / 6), y2 - headLen * Math.sin(angle + Math.PI / 6));
+          ctx.stroke();
+        } else if (shape.shapeType === 'rect') {
+          ctx.rect(x1, y1, x2 - x1, y2 - y1);
+          if (shape.filled) ctx.fill();
+          ctx.stroke();
+        } else if (shape.shapeType === 'circle') {
+          const cx = (x1 + x2) / 2;
+          const cy = (y1 + y2) / 2;
+          const r = Math.hypot(x2 - x1, y2 - y1) / 2;
+          if (r > 0) {
+            ctx.arc(cx, cy, r, 0, Math.PI * 2);
+            if (shape.filled) ctx.fill();
+            ctx.stroke();
+          }
+        } else if (shape.shapeType === 'triangle') {
+          const topX = (x1 + x2) / 2;
+          ctx.moveTo(topX, y1);
+          ctx.lineTo(x2, y2);
+          ctx.lineTo(x1, y2);
+          ctx.closePath();
+          if (shape.filled) ctx.fill();
+          ctx.stroke();
+        } else if (shape.shapeType === 'star') {
+          const cx = (x1 + x2) / 2;
+          const cy = (y1 + y2) / 2;
+          const outerR = Math.hypot(x2 - x1, y2 - y1) / 2;
+          const innerR = outerR * 0.45;
+          const spikes = 5;
+          for (let i = 0; i < spikes * 2; i++) {
+            const r = i % 2 === 0 ? outerR : innerR;
+            const angle = (i * Math.PI) / spikes - Math.PI / 2;
+            const sx = cx + Math.cos(angle) * r;
+            const sy = cy + Math.sin(angle) * r;
+            if (i === 0) ctx.moveTo(sx, sy);
+            else ctx.lineTo(sx, sy);
+          }
+          ctx.closePath();
+          if (shape.filled) ctx.fill();
+          ctx.stroke();
+        }
+
+        ctx.restore();
+      }
+
+      function redrawAll() {
+        const w = drawCanvas.width;
+        const h = drawCanvas.height;
+        drawCtx.clearRect(0, 0, w, h);
+
+        for (const item of history) {
+          if (item.kind === 'clear') {
+            drawCtx.clearRect(0, 0, w, h);
+          } else if (item.kind === 'shape') {
+            renderShape(drawCtx, item, w, h);
           } else {
-            canvasCtx.globalCompositeOperation = 'source-over';
-            canvasCtx.strokeStyle = item.color;
+            renderStroke(drawCtx, item, w, h);
           }
-          canvasCtx.lineWidth = item.size;
-          canvasCtx.lineCap = 'round';
-          canvasCtx.lineJoin = 'round';
-          canvasCtx.stroke();
         }
+        updateUndoRedoButtons();
       }
-      canvasCtx.globalCompositeOperation = 'source-over';
-    }
 
-    // Draw Top UI Buttons
-    function drawVirtualUI() {
-      let currentX = 60;
-      let currentY = 60;
-      const paddingX = 85;
-      const paddingY = 85;
+      function updateUndoRedoButtons() {
+        document.getElementById('btn-undo').disabled = history.length === 0;
+        document.getElementById('btn-redo').disabled = redoStack.length === 0;
+      }
 
-      uiConfigs.forEach((btn) => {
-        if (currentX > canvasElement.width - 60) {
-          currentX = 60;
-          currentY += paddingY;
+      // ==================== DRAWING LIFECYCLE (SHARED BY AIR + POINTER) ====================
+      function makeSparkles(size) {
+        const count = 4;
+        const spread = Math.max(10, size * 1.6);
+        const list = [];
+        for (let i = 0; i < count; i++) {
+          const angle = Math.random() * Math.PI * 2;
+          const dist = Math.random() * spread;
+          list.push({
+            dx: Math.cos(angle) * dist,
+            dy: Math.sin(angle) * dist,
+            r: 1.2 + Math.random() * (size * 0.22),
+            white: Math.random() > 0.65
+          });
         }
-        btn.x = currentX; 
-        btn.y = currentY;
+        return list;
+      }
 
-        canvasCtx.beginPath();
-        canvasCtx.arc(currentX, currentY, buttonRadius, 0, 2 * Math.PI);
-        canvasCtx.fillStyle = btn.color;
-        canvasCtx.fill();
+      function beginDrawingAt(screenX, screenY) {
+        const nx = screenX / drawCanvas.width;
+        const ny = screenY / drawCanvas.height;
+        redoStack = [];
 
-        let isSelected = false;
-        if (btn.type === 'erase' && currentMode === 'erase') isSelected = true;
-        else if (btn.type === 'color' && currentMode === 'draw' && currentColor === btn.color) isSelected = true;
-        else if (btn.type === 'custom_color' && currentMode === 'draw' && currentColor === btn.color) isSelected = true;
-        else if (btn.type === 'open_shape_menu' && currentMode === 'shape') isSelected = true;
-        else if (btn.type === 'size') {
-          let activeSize = currentMode === 'erase' ? currentEraserSize : currentPenSize;
-          if (activeSize === btn.value) isSelected = true;
-        }
-
-        if (isSelected) {
-          canvasCtx.lineWidth = 4;
-          canvasCtx.strokeStyle = (btn.type === 'color' || btn.type === 'custom_color') ? getOppositeColor(btn.color) : '#FFFFFF';
-          canvasCtx.stroke();
-        }
-
-        if (btn.label) {
-           drawText(canvasCtx, btn.label, currentX, currentY, 'bold 14px sans-serif', '#FFFFFF');
-        }
-        currentX += paddingX;
-      });
-    }
-
-    // Draw Shape Menu Floating Panel
-    function drawShapeMenu() {
-      const cx = canvasElement.width / 2;
-      const cy = canvasElement.height / 2;
-      
-      canvasCtx.fillStyle = 'rgba(40, 40, 40, 0.9)';
-      canvasCtx.fillRect(cx - 180, cy - 120, 360, 240);
-      canvasCtx.strokeStyle = '#FFFFFF';
-      canvasCtx.lineWidth = 2;
-      canvasCtx.strokeRect(cx - 180, cy - 120, 360, 240);
-      
-      drawText(canvasCtx, 'Select Shape', cx, cy - 80, 'bold 22px sans-serif', '#FFFFFF');
-
-      shapeMenuBtns.length = 0;
-      shapeMenuBtns.push({ id: 'line', x: cx + 90, y: cy - 20, radius: 35, label: 'Line' });
-      shapeMenuBtns.push({ id: 'square', x: cx, y: cy - 20, radius: 35, label: 'Square' });
-      shapeMenuBtns.push({ id: 'circle', x: cx - 90, y: cy - 20, radius: 35, label: 'Circle' });
-      shapeMenuBtns.push({ id: 'cancel', x: cx + 70, y: cy + 70, radius: 25, label: 'Cancel', color: '#FF3B30' });
-      shapeMenuBtns.push({ id: 'ok', x: cx - 70, y: cy + 70, radius: 25, label: 'OK', color: '#34C759' });
-
-      shapeMenuBtns.forEach(btn => {
-        canvasCtx.beginPath();
-        canvasCtx.arc(btn.x, btn.y, btn.radius, 0, 2 * Math.PI);
-        canvasCtx.fillStyle = btn.color || (tempMenuShape === btn.id ? '#888888' : '#222222');
-        canvasCtx.fill();
-        
-        if (btn.color) { 
-          drawText(canvasCtx, btn.label, btn.x, btn.y, 'bold 16px sans-serif', '#FFFFFF');
+        if (state.mode === 'shape') {
+          activeShape = {
+            kind: 'shape',
+            shapeType: state.shapeType,
+            filled: state.shapeFilled,
+            color: state.color,
+            size: state.penSize,
+            opacity: state.opacity,
+            brushStyle: state.brushStyle,
+            x1: nx, y1: ny,
+            x2: nx, y2: ny
+          };
         } else {
-          canvasCtx.strokeStyle = '#FFFFFF'; canvasCtx.lineWidth = 3; canvasCtx.beginPath();
-          if (btn.id === 'line') { canvasCtx.moveTo(btn.x + 15, btn.y - 15); canvasCtx.lineTo(btn.x - 15, btn.y + 15); } 
-          else if (btn.id === 'square') { canvasCtx.rect(btn.x - 15, btn.y - 15, 30, 30); } 
-          else if (btn.id === 'circle') { canvasCtx.arc(btn.x, btn.y, 15, 0, 2 * Math.PI); }
-          canvasCtx.stroke();
+          const pt = { x: nx, y: ny };
+          if (state.mode === 'draw' && state.brushStyle === 'sparkle') {
+            pt.sparkles = makeSparkles(state.penSize);
+          }
+          activeStroke = {
+            kind: 'stroke',
+            isEraser: state.mode === 'erase',
+            brushStyle: state.brushStyle,
+            color: state.color,
+            size: getActiveSize(),
+            opacity: state.opacity,
+            baseHue: rainbowHue,
+            points: [pt]
+          };
+          rainbowHue = (rainbowHue + 35) % 360;
+          history.push(activeStroke);
+          redrawAll();
+        }
+      }
+
+      function continueDrawingAt(screenX, screenY) {
+        const nx = screenX / drawCanvas.width;
+        const ny = screenY / drawCanvas.height;
+
+        if (state.mode === 'shape' && activeShape) {
+          activeShape.x2 = nx;
+          activeShape.y2 = ny;
+        } else if (activeStroke) {
+          const last = activeStroke.points[activeStroke.points.length - 1];
+          const dist = Math.hypot((nx - last.x) * drawCanvas.width, (ny - last.y) * drawCanvas.height);
+          if (dist < 1.5) return; // Skip micro-jitter
+
+          const pt = { x: nx, y: ny };
+          if (!activeStroke.isEraser && activeStroke.brushStyle === 'sparkle') {
+            pt.sparkles = makeSparkles(activeStroke.size);
+          }
+          activeStroke.points.push(pt);
+          redrawAll();
+        }
+      }
+
+      function endDrawing() {
+        if (activeShape) {
+          const dist = Math.hypot(
+            (activeShape.x2 - activeShape.x1) * drawCanvas.width,
+            (activeShape.y2 - activeShape.y1) * drawCanvas.height
+          );
+          if (dist > 4) {
+            history.push(activeShape);
+            redrawAll();
+          }
+          activeShape = null;
+        }
+        activeStroke = null;
+        updateUndoRedoButtons();
+      }
+
+      // ==================== MOUSE & TOUCH HYBRID DRAWING ====================
+      drawCanvas.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        closePopovers();
+        isPointerDrawing = true;
+        drawCanvas.setPointerCapture(e.pointerId);
+        beginDrawingAt(e.clientX, e.clientY);
+      });
+
+      drawCanvas.addEventListener('pointermove', (e) => {
+        if (!isPointerDrawing) return;
+        continueDrawingAt(e.clientX, e.clientY);
+      });
+
+      drawCanvas.addEventListener('pointerup', () => {
+        if (!isPointerDrawing) return;
+        isPointerDrawing = false;
+        endDrawing();
+      });
+
+      drawCanvas.addEventListener('pointercancel', () => {
+        if (!isPointerDrawing) return;
+        isPointerDrawing = false;
+        endDrawing();
+      });
+
+      // ==================== AIR-TOUCH DWELL-TO-CLICK ENGINE ====================
+      function clearDwellHover() {
+        if (dwell.target) {
+          dwell.target.classList.remove('ar-hover');
+        }
+        dwell.target = null;
+        dwell.startTime = 0;
+        dwell.progress = 0;
+      }
+
+      function handleAirHover(screenX, screenY) {
+        const el = document.elementFromPoint(screenX, screenY);
+        const clickable = el ? el.closest('[data-ar-clickable="true"]') : null;
+
+        if (!clickable || clickable.disabled) {
+          clearDwellHover();
+          dwell.triggeredTarget = null;
+          return false;
+        }
+
+        const now = performance.now();
+
+        if (dwell.target !== clickable) {
+          clearDwellHover();
+          dwell.target = clickable;
+          dwell.target.classList.add('ar-hover');
+          dwell.startTime = now;
+          dwell.progress = 0;
+        } else {
+          // Prevent rapid re-trigger while staying on same button
+          if (dwell.triggeredTarget === clickable && now - dwell.lastTriggerTime < DWELL_COOLDOWN_MS) {
+            dwell.progress = 0;
+            return true;
+          }
+          const elapsed = now - dwell.startTime;
+          dwell.progress = Math.min(1, elapsed / DWELL_TIME_MS);
+
+          if (dwell.progress >= 1) {
+            dwell.lastTriggerTime = now;
+            dwell.triggeredTarget = clickable;
+            dwell.startTime = now + DWELL_COOLDOWN_MS;
+            dwell.progress = 0;
+            spawnRipple(screenX, screenY);
+            playClickSound(720, 0.06);
+            clickable.click();
+          }
+        }
+        return true;
+      }
+
+      // ==================== OVERLAY RENDERING (SKELETON, CURSOR, DWELL RING, SHAPE PREVIEW) ====================
+      function renderOverlay() {
+        const w = overlayCanvas.width;
+        const h = overlayCanvas.height;
+        overlayCtx.clearRect(0, 0, w, h);
+
+        // 1. Live Shape Preview
+        if (activeShape) {
+          renderShape(overlayCtx, activeShape, w, h);
+        }
+
+        // 2. MediaPipe Hand Skeleton & Fingertip Cursor
+        if (handState.detected && handState.landmarks) {
+          if (state.showSkeleton) {
+            drawSubtleHandSkeleton(overlayCtx, handState.landmarks, w, h);
+          }
+
+          const cx = handState.smoothX;
+          const cy = handState.smoothY;
+          const radius = Math.max(8, getActiveSize() / 2);
+
+          overlayCtx.save();
+          // Outer cursor ring
+          overlayCtx.beginPath();
+          overlayCtx.arc(cx, cy, radius, 0, Math.PI * 2);
+          if (state.mode === 'erase') {
+            overlayCtx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+            overlayCtx.lineWidth = 2;
+            overlayCtx.setLineDash([4, 4]);
+            overlayCtx.stroke();
+          } else {
+            overlayCtx.strokeStyle = handState.isPinching ? '#ffffff' : state.color;
+            overlayCtx.lineWidth = handState.isPinching ? 3 : 2;
+            overlayCtx.stroke();
+            overlayCtx.fillStyle = state.color;
+            overlayCtx.globalAlpha = handState.isPinching ? 0.55 : 0.25;
+            overlayCtx.fill();
+          }
+
+          // Center precision dot
+          overlayCtx.globalAlpha = 1;
+          overlayCtx.setLineDash([]);
+          overlayCtx.beginPath();
+          overlayCtx.arc(cx, cy, 3, 0, Math.PI * 2);
+          overlayCtx.fillStyle = '#ffffff';
+          overlayCtx.fill();
+
+          // Radial Dwell-Click Progress Ring
+          if (dwell.progress > 0.02) {
+            const ringR = 24;
+            overlayCtx.beginPath();
+            overlayCtx.arc(cx, cy, ringR, 0, Math.PI * 2);
+            overlayCtx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+            overlayCtx.lineWidth = 4;
+            overlayCtx.stroke();
+
+            overlayCtx.beginPath();
+            overlayCtx.arc(
+              cx, cy, ringR,
+              -Math.PI / 2,
+              -Math.PI / 2 + dwell.progress * Math.PI * 2
+            );
+            overlayCtx.strokeStyle = '#38BDF8';
+            overlayCtx.lineWidth = 4;
+            overlayCtx.lineCap = 'round';
+            overlayCtx.shadowColor = '#38BDF8';
+            overlayCtx.shadowBlur = 10;
+            overlayCtx.stroke();
+          }
+          overlayCtx.restore();
+        }
+      }
+
+      function drawSubtleHandSkeleton(ctx, landmarks, w, h) {
+        const mapX = (x) => (state.mirrored ? 1 - x : x) * w;
+        const mapY = (y) => y * h;
+
+        ctx.save();
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.42)';
+        ctx.lineWidth = 1.8;
+        ctx.lineCap = 'round';
+
+        if (typeof HAND_CONNECTIONS !== 'undefined') {
+          for (const [startIdx, endIdx] of HAND_CONNECTIONS) {
+            const a = landmarks[startIdx];
+            const b = landmarks[endIdx];
+            ctx.beginPath();
+            ctx.moveTo(mapX(a.x), mapY(a.y));
+            ctx.lineTo(mapX(b.x), mapY(b.y));
+            ctx.stroke();
+          }
+        }
+
+        for (let i = 0; i < landmarks.length; i++) {
+          const lm = landmarks[i];
+          const isTip = i === 4 || i === 8;
+          ctx.beginPath();
+          ctx.arc(mapX(lm.x), mapY(lm.y), isTip ? 4.5 : 2.2, 0, Math.PI * 2);
+          ctx.fillStyle = isTip ? '#38BDF8' : 'rgba(255, 255, 255, 0.72)';
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // Animation loop for smooth overlay updates (even when drawing shapes via mouse)
+      function overlayLoop() {
+        renderOverlay();
+        requestAnimationFrame(overlayLoop);
+      }
+
+      // ==================== UI CONTROLS & EVENT BINDINGS ====================
+      function closePopovers() {
+        shapePopover.classList.add('hidden');
+        palettePopover.classList.add('hidden');
+      }
+
+      function setMode(newMode) {
+        state.mode = newMode;
+        document.getElementById('btn-mode-draw').classList.toggle('active', newMode === 'draw');
+        document.getElementById('btn-mode-shape').classList.toggle('active', newMode === 'shape');
+        document.getElementById('btn-mode-erase').classList.toggle('active', newMode === 'erase');
+
+        brushStyleBar.classList.toggle('hidden', newMode !== 'draw');
+        brushStyleBar.classList.toggle('flex', newMode === 'draw');
+
+        shapeQuickBar.classList.toggle('hidden', newMode !== 'shape');
+        shapeQuickBar.classList.toggle('flex', newMode === 'shape');
+
+        if (newMode !== 'shape') shapePopover.classList.add('hidden');
+        syncSizeUI();
+      }
+
+      function setColor(hex) {
+        state.color = hex;
+        document.getElementById('native-color-picker').value = hex;
+        document.querySelectorAll('.color-swatch').forEach(btn => {
+          btn.classList.toggle('active', btn.dataset.color?.toLowerCase() === hex.toLowerCase());
+        });
+        if (state.mode === 'erase') setMode('draw');
+      }
+
+      function syncSizeUI() {
+        const activeSize = getActiveSize();
+        document.getElementById('size-slider').value = activeSize;
+        document.getElementById('size-readout').textContent = `${activeSize}px`;
+        document.querySelectorAll('[data-size]').forEach(btn => {
+          btn.classList.toggle('active', Number(btn.dataset.size) === activeSize);
+        });
+      }
+
+      // Populate 16-Color Popover Grid
+      const paletteGrid = document.getElementById('palette-grid');
+      PALETTE_16.forEach(hex => {
+        const btn = document.createElement('button');
+        btn.className = 'color-swatch mx-auto';
+        btn.style.background = hex;
+        btn.dataset.color = hex;
+        btn.dataset.arClickable = 'true';
+        btn.addEventListener('click', () => {
+          setColor(hex);
+          palettePopover.classList.add('hidden');
+          playClickSound(620);
+        });
+        paletteGrid.appendChild(btn);
+      });
+
+      // Mode buttons
+      document.getElementById('btn-mode-draw').addEventListener('click', () => { setMode('draw'); playClickSound(); });
+      document.getElementById('btn-mode-shape').addEventListener('click', () => {
+        setMode('shape');
+        shapePopover.classList.remove('hidden');
+        playClickSound();
+      });
+      document.getElementById('btn-mode-erase').addEventListener('click', () => { setMode('erase'); playClickSound(); });
+
+      // Brush style buttons
+      document.querySelectorAll('[data-brush]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.brushStyle = btn.dataset.brush;
+          document.querySelectorAll('[data-brush]').forEach(b => b.classList.toggle('active', b === btn));
+          playClickSound(700);
+        });
+      });
+
+      // Shape popover controls
+      document.getElementById('btn-open-shapes').addEventListener('click', () => {
+        shapePopover.classList.toggle('hidden');
+        palettePopover.classList.add('hidden');
+        playClickSound();
+      });
+      document.getElementById('btn-close-shapes').addEventListener('click', () => shapePopover.classList.add('hidden'));
+
+      document.querySelectorAll('[data-shape]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.shapeType = btn.dataset.shape;
+          document.getElementById('active-shape-label').textContent = btn.querySelector('span').textContent;
+          document.querySelectorAll('[data-shape]').forEach(b => b.classList.toggle('active', b === btn));
+          shapePopover.classList.add('hidden');
+          playClickSound(740);
+        });
+      });
+
+      document.getElementById('btn-shape-fill').addEventListener('click', (e) => {
+        state.shapeFilled = !state.shapeFilled;
+        e.currentTarget.textContent = state.shapeFilled ? 'Filled' : 'Outline';
+        e.currentTarget.classList.toggle('active', state.shapeFilled);
+        playClickSound();
+      });
+
+      // Quick color swatches
+      document.querySelectorAll('#quick-swatches [data-color]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          setColor(btn.dataset.color);
+          playClickSound(640);
+        });
+      });
+
+      // Palette popover & native picker
+      document.getElementById('btn-open-palette').addEventListener('click', () => {
+        palettePopover.classList.toggle('hidden');
+        shapePopover.classList.add('hidden');
+        playClickSound();
+      });
+      document.getElementById('btn-close-palette').addEventListener('click', () => palettePopover.classList.add('hidden'));
+      document.getElementById('native-color-picker').addEventListener('input', (e) => setColor(e.target.value));
+
+      // Size presets & slider
+      document.querySelectorAll('[data-size]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const val = Number(btn.dataset.size);
+          if (state.mode === 'erase') state.eraserSize = val;
+          else state.penSize = val;
+          syncSizeUI();
+          playClickSound(580);
+        });
+      });
+
+      document.getElementById('size-slider').addEventListener('input', (e) => {
+        const val = Number(e.target.value);
+        if (state.mode === 'erase') state.eraserSize = val;
+        else state.penSize = val;
+        syncSizeUI();
+      });
+
+      // Opacity cycle
+      document.getElementById('btn-opacity').addEventListener('click', (e) => {
+        const idx = OPACITY_LEVELS.indexOf(state.opacity);
+        state.opacity = OPACITY_LEVELS[(idx + 1) % OPACITY_LEVELS.length];
+        e.currentTarget.textContent = `${Math.round(state.opacity * 100)}%`;
+        playClickSound();
+      });
+
+      // Undo / Redo
+      function performUndo() {
+        if (history.length === 0) return;
+        redoStack.push(history.pop());
+        redrawAll();
+        playClickSound(500);
+      }
+
+      function performRedo() {
+        if (redoStack.length === 0) return;
+        history.push(redoStack.pop());
+        redrawAll();
+        playClickSound(760);
+      }
+
+      document.getElementById('btn-undo').addEventListener('click', performUndo);
+      document.getElementById('btn-redo').addEventListener('click', performRedo);
+
+      // Keyboard shortcuts (Ctrl+Z / Ctrl+Y)
+      window.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+          e.preventDefault();
+          if (e.shiftKey) performRedo();
+          else performUndo();
+        } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+          e.preventDefault();
+          performRedo();
         }
       });
-    }
 
-    // Draw Custom Color Floating Panel
-    function drawColorMenu() {
-      const cx = canvasElement.width / 2;
-      const cy = canvasElement.height / 2;
-      
-      canvasCtx.fillStyle = 'rgba(40, 40, 40, 0.9)';
-      canvasCtx.fillRect(cx - 180, cy - 180, 360, 360); 
-      canvasCtx.strokeStyle = '#FFFFFF';
-      canvasCtx.lineWidth = 2;
-      canvasCtx.strokeRect(cx - 180, cy - 180, 360, 360);
-      
-      drawText(canvasCtx, 'Custom Palette', cx, cy - 140, 'bold 22px sans-serif', '#FFFFFF');
-
-      colorMenuBtns.length = 0;
-      let startX = cx - 105;
-      let startY = cy - 80;
-      
-      colorPalette.forEach((col, idx) => {
-        const row = Math.floor(idx / 4);
-        const cCol = idx % 4;
-        const x = startX + cCol * 70;
-        const y = startY + row * 60;
-        colorMenuBtns.push({ id: col, x: x, y: y, radius: 22, color: col });
-        
-        canvasCtx.beginPath();
-        canvasCtx.arc(x, y, 22, 0, 2 * Math.PI);
-        canvasCtx.fillStyle = col;
-        canvasCtx.fill();
-        canvasCtx.strokeStyle = '#FFFFFF';
-        canvasCtx.lineWidth = 2;
-        canvasCtx.stroke();
+      // Clear Canvas Modal
+      document.getElementById('btn-clear').addEventListener('click', () => {
+        closePopovers();
+        clearModal.classList.remove('hidden');
+        playClickSound();
       });
-      
-      colorMenuBtns.push({ id: 'cancel', x: cx, y: cy + 130, radius: 25, label: 'Close', color: '#FF3B30' });
-      canvasCtx.beginPath();
-      canvasCtx.arc(cx, cy + 130, 25, 0, 2 * Math.PI);
-      canvasCtx.fillStyle = '#FF3B30';
-      canvasCtx.fill();
-      drawText(canvasCtx, 'Close', cx, cy + 130, 'bold 16px sans-serif', '#FFFFFF');
-    }
+      document.getElementById('btn-clear-cancel').addEventListener('click', () => clearModal.classList.add('hidden'));
+      document.getElementById('btn-clear-confirm').addEventListener('click', () => {
+        history.push({ kind: 'clear' });
+        redoStack = [];
+        redrawAll();
+        clearModal.classList.add('hidden');
+        showToast('Canvas cleared');
+        playClickSound(440);
+      });
 
-    function switchMode(newMode) {
-      if (currentMode === 'shape' && activeShape && newMode !== 'shape') {
-        paths.push(activeShape);
-        activeShape = null;
-      }
-      currentMode = newMode;
-    }
+      // Snapshot / Export PNG
+      document.getElementById('btn-export').addEventListener('click', () => {
+        try {
+          // Trigger camera flash
+          flashOverlay.classList.add('flash');
+          setTimeout(() => flashOverlay.classList.remove('flash'), 60);
+          playClickSound(880, 0.08);
 
-    // Unified Click Handler
-    function processClick(x, y, isInstant = false) {
-      const now = Date.now();
-      if (!isInstant && now - lastClickTime < 500) return;
+          const exportCanvas = document.createElement('canvas');
+          exportCanvas.width = drawCanvas.width;
+          exportCanvas.height = drawCanvas.height;
+          const eCtx = exportCanvas.getContext('2d');
 
-      if (showClearConfirm) {
-        const cx = canvasElement.width / 2; const cy = canvasElement.height / 2;
-        const yesBtn = { x: cx - 70, y: cy + 40, radius: 35 }; 
-        const noBtn = { x: cx + 70, y: cy + 40, radius: 35 };
-        
-        if (Math.hypot(x - yesBtn.x, y - yesBtn.y) < yesBtn.radius) { paths = []; activeShape = null; showClearConfirm = false; }
-        else if (Math.hypot(x - noBtn.x, y - noBtn.y) < noBtn.radius) { showClearConfirm = false; }
-        lastClickTime = now; return; 
-      }
+          const bgMode = BG_MODES[state.bgModeIndex].id;
 
-      if (showColorMenu) {
-        for (const btn of colorMenuBtns) {
-          if (Math.hypot(x - btn.x, y - btn.y) < btn.radius) {
-            if (btn.id === 'cancel') {
-              showColorMenu = false;
-            } else {
-              currentColor = btn.color;
-              const customBtn = uiConfigs.find(b => b.id === 'custom_color');
-              if(customBtn) customBtn.color = currentColor;
-              switchMode('draw');
-              showColorMenu = false;
+          if (bgMode === 'dark') {
+            eCtx.fillStyle = '#0b0e17';
+            eCtx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
+          } else if (bgMode === 'whiteboard') {
+            eCtx.fillStyle = '#f8fafc';
+            eCtx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
+          } else if (state.cameraReady && videoEl.videoWidth > 0) {
+            // Draw video frame covering export canvas
+            eCtx.save();
+            if (state.mirrored) {
+              eCtx.translate(exportCanvas.width, 0);
+              eCtx.scale(-1, 1);
             }
-            lastClickTime = now; return;
-          }
-        }
-        return; 
-      }
-
-      if (showShapeMenu) {
-        for (const btn of shapeMenuBtns) {
-          if (Math.hypot(x - btn.x, y - btn.y) < btn.radius) {
-            if (btn.id === 'ok') {
-              selectedShapeType = tempMenuShape;
-              switchMode('shape');
-              showShapeMenu = false;
-            } else if (btn.id === 'cancel') {
-              showShapeMenu = false;
+            const vRatio = videoEl.videoWidth / videoEl.videoHeight;
+            const cRatio = exportCanvas.width / exportCanvas.height;
+            let sx = 0, sy = 0, sw = videoEl.videoWidth, sh = videoEl.videoHeight;
+            if (vRatio > cRatio) {
+              sw = videoEl.videoHeight * cRatio;
+              sx = (videoEl.videoWidth - sw) / 2;
             } else {
-              tempMenuShape = btn.id; 
+              sh = videoEl.videoWidth / cRatio;
+              sy = (videoEl.videoHeight - sh) / 2;
             }
-            lastClickTime = now; return;
+            eCtx.drawImage(videoEl, sx, sy, sw, sh, 0, 0, exportCanvas.width, exportCanvas.height);
+            eCtx.restore();
+
+            if (bgMode === 'ar-dim') {
+              eCtx.fillStyle = 'rgba(6, 8, 14, 0.55)';
+              eCtx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
+            }
+          } else {
+            eCtx.fillStyle = '#0b0e17';
+            eCtx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
           }
+
+          // Composite persistent artwork on top
+          eCtx.drawImage(drawCanvas, 0, 0);
+
+          const link = document.createElement('a');
+          link.download = `AirCanvas-AR-${Date.now()}.png`;
+          link.href = exportCanvas.toDataURL('image/png');
+          link.click();
+          showToast('Snapshot saved as PNG');
+        } catch (err) {
+          console.error('Export failed:', err);
+          showToast('Could not export snapshot');
         }
-        return; 
+      });
+
+      // Bottom-Right Compact Controls
+      function applyBackgroundMode(index) {
+        state.bgModeIndex = index % BG_MODES.length;
+        const mode = BG_MODES[state.bgModeIndex];
+        bgOverlay.className = mode.className;
+        document.getElementById('bg-mode-label').textContent = mode.label;
       }
 
-      for (const btn of uiConfigs) {
-        if (Math.hypot(x - btn.x, y - btn.y) < buttonRadius) {
-          if (btn.type === 'color') {
-            currentColor = btn.color;
-            switchMode('draw');
-          } else if (btn.type === 'custom_color') {
-            showColorMenu = true; 
-          } else if (btn.type === 'erase') {
-            switchMode('erase');
-          } else if (btn.type === 'clear') {
-            showClearConfirm = true;
-          } else if (btn.type === 'open_shape_menu') {
-            showShapeMenu = true;
-          } else if (btn.type === 'size') {
-            if (currentMode === 'erase') currentEraserSize = btn.value;
-            else currentPenSize = btn.value;
-          }
-          lastClickTime = now; return;
-        }
-      }
-    }
+      document.getElementById('btn-bg-mode').addEventListener('click', () => {
+        applyBackgroundMode(state.bgModeIndex + 1);
+        showToast(`Background: ${BG_MODES[state.bgModeIndex].label}`);
+        playClickSound();
+      });
 
-    canvasElement.addEventListener('pointerdown', (e) => {
-      const rect = canvasElement.getBoundingClientRect();
-      const scaleX = canvasElement.width / rect.width;
-      const scaleY = canvasElement.height / rect.height;
-      const x = canvasElement.width - ((e.clientX - rect.left) * scaleX);
-      const y = (e.clientY - rect.top) * scaleY;
-      processClick(x, y, true);
-    });
+      document.getElementById('btn-skeleton').addEventListener('click', (e) => {
+        state.showSkeleton = !state.showSkeleton;
+        e.currentTarget.classList.toggle('active', state.showSkeleton);
+        playClickSound();
+      });
 
-    // ==================== MediaPipe Hands Init ====================
-    const hands = new Hands({ locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}` });
-    hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+      document.getElementById('btn-smooth').addEventListener('click', (e) => {
+        state.smoothing = !state.smoothing;
+        e.currentTarget.classList.toggle('active', state.smoothing);
+        showToast(state.smoothing ? 'Stabilizer ON' : 'Stabilizer OFF');
+        playClickSound();
+      });
 
-    // ==================== Main Loop ====================
-    hands.onResults((results) => {
-      canvasElement.width = videoElement.videoWidth || 1280;
-      canvasElement.height = videoElement.videoHeight || 720;
+      document.getElementById('btn-sound').addEventListener('click', (e) => {
+        state.soundEnabled = !state.soundEnabled;
+        e.currentTarget.classList.toggle('active', state.soundEnabled);
+        document.getElementById('icon-sound-on').classList.toggle('hidden', !state.soundEnabled);
+        document.getElementById('icon-sound-off').classList.toggle('hidden', state.soundEnabled);
+        if (state.soundEnabled) playClickSound();
+      });
 
-      canvasCtx.save();
-      canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+      document.getElementById('btn-mirror').addEventListener('click', (e) => {
+        state.mirrored = !state.mirrored;
+        videoEl.classList.toggle('mirrored', state.mirrored);
+        e.currentTarget.classList.toggle('active', state.mirrored);
+        playClickSound();
+      });
 
-      try {
-        redrawPaths();
-        if (activeShape) drawShape(canvasCtx, activeShape);
-        drawVirtualUI();
+      document.getElementById('btn-toggle-hud').addEventListener('click', () => {
+        state.hudHidden = !state.hudHidden;
+        hudRoot.classList.toggle('hud-hidden', state.hudHidden);
+        document.getElementById('icon-eye-open').classList.toggle('hidden', state.hudHidden);
+        document.getElementById('icon-eye-closed').classList.toggle('hidden', !state.hudHidden);
+        if (state.hudHidden) closePopovers();
+        playClickSound();
+      });
 
-        if (showClearConfirm) {
-          const cx = canvasElement.width / 2; const cy = canvasElement.height / 2;
-          canvasCtx.fillStyle = 'rgba(40, 40, 40, 0.9)';
-          canvasCtx.fillRect(cx - 150, cy - 100, 300, 200);
-          canvasCtx.strokeStyle = '#FFFFFF';
-          canvasCtx.lineWidth = 2;
-          canvasCtx.strokeRect(cx - 150, cy - 100, 300, 200);
-          drawText(canvasCtx, 'Clear Canvas?', cx, cy - 40, 'bold 24px sans-serif', '#FFFFFF');
-          
-          canvasCtx.beginPath(); canvasCtx.arc(cx - 70, cy + 40, 35, 0, 2*Math.PI); canvasCtx.fillStyle = '#34C759'; canvasCtx.fill();
-          drawText(canvasCtx, 'Yes', cx - 70, cy + 40, 'bold 16px sans-serif', '#FFFFFF');
-          
-          canvasCtx.beginPath(); canvasCtx.arc(cx + 70, cy + 40, 35, 0, 2*Math.PI); canvasCtx.fillStyle = '#FF3B30'; canvasCtx.fill();
-          drawText(canvasCtx, 'No', cx + 70, cy + 40, 'bold 16px sans-serif', '#FFFFFF');
-        }
+      // Help Modal
+      document.getElementById('btn-help').addEventListener('click', () => {
+        closePopovers();
+        helpModal.classList.remove('hidden');
+        playClickSound();
+      });
+      document.getElementById('btn-close-help').addEventListener('click', () => helpModal.classList.add('hidden'));
+      document.getElementById('btn-help-gotit').addEventListener('click', () => helpModal.classList.add('hidden'));
 
-        if (showShapeMenu) drawShapeMenu();
-        if (showColorMenu) drawColorMenu(); 
+      // Camera Fallback Banner
+      document.getElementById('btn-dismiss-banner').addEventListener('click', () => cameraBanner.classList.add('hidden'));
+      document.getElementById('btn-retry-camera').addEventListener('click', () => {
+        cameraBanner.classList.add('hidden');
+        startCamera();
+      });
 
+      // ==================== MEDIAPIPE HANDS INTEGRATION ====================
+      let handsInstance = null;
+      let activeMediaStream = null;
+      let handLoopRafId = null;
+      let isSendingFrame = false;
+      let autoSwitchedToStudio = false;
+
+      function onHandResults(results) {
         if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
-          for (const landmarks of results.multiHandLandmarks) {
-            drawConnectors(canvasCtx, landmarks, HAND_CONNECTIONS, {color: '#00ff00', lineWidth: 2});
-            drawLandmarks(canvasCtx, landmarks, {color: '#ff0000', fillColor: '#ff000044', lineWidth: 1, radius: 2});
+          const lm = results.multiHandLandmarks[0];
+          handState.detected = true;
+          handState.landmarks = lm;
 
-            const ix = landmarks[8].x * canvasElement.width;
-            const iy = landmarks[8].y * canvasElement.height;
-            const tx = landmarks[4].x * canvasElement.width;
-            const ty = landmarks[4].y * canvasElement.height;
+          const w = window.innerWidth;
+          const h = window.innerHeight;
 
-            const pinchDist = Math.hypot(ix - tx, iy - ty);
-            const isPinching = pinchDist < 50; 
-            let activeSize = currentMode === 'erase' ? currentEraserSize : currentPenSize;
+          // Index fingertip (8) mapped to screen coordinates
+          const rawX = (state.mirrored ? 1 - lm[8].x : lm[8].x) * w;
+          const rawY = lm[8].y * h;
 
-            if (!isPinching) {
-              
-              // IMMEDIATELY BAKE THE SHAPE WHEN THE USER STOPS PINCHING
-              if (isShapeDragging && activeShape) {
-                paths.push(activeShape); // Safely push the shape into history
-                activeShape = null;
-              }
-              isShapeDragging = false;
-
-              processClick(ix, iy); // 1 Finger Open = Click
-
-              if (!showShapeMenu && !showClearConfirm && !showColorMenu) {
-                canvasCtx.beginPath();
-                canvasCtx.arc(ix, iy, activeSize / 2, 0, 2 * Math.PI);
-                if (currentMode === 'erase') {
-                  canvasCtx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
-                  canvasCtx.lineWidth = 2;
-                  canvasCtx.stroke();
-                } else if (currentMode === 'draw') {
-                  canvasCtx.fillStyle = currentColor;
-                  canvasCtx.fill();
-                } else if (currentMode === 'shape') {
-                   drawText(canvasCtx, '+', ix, iy, 'bold 30px sans-serif', currentColor);
-                }
-              }
-            } else {
-              if (!showShapeMenu && !showClearConfirm && !showColorMenu) {
-                
-                if (currentMode === 'shape') {
-                  if (!isShapeDragging) {
-                    isShapeDragging = true;
-                    // Tagged securely with `isShape: true` to prevent crashes!
-                    activeShape = { isShape: true, type: selectedShapeType, color: currentColor, size: currentPenSize, x1: ix, y1: iy, x2: ix, y2: iy };
-                  } else {
-                    activeShape.x2 = ix;
-                    activeShape.y2 = iy;
-                  }
-                } else {
-                  if (!isDrawing) {
-                    isDrawing = true;
-                    currentPath = { color: currentColor, isEraser: currentMode === 'erase', size: activeSize, points: [] };
-                    paths.push(currentPath);
-                  }
-                  currentPath.points.push({x: ix, y: iy});
-                  
-                  if (currentPath.points.length >= 2) {
-                    const len = currentPath.points.length;
-                    canvasCtx.beginPath();
-                    canvasCtx.moveTo(currentPath.points[len-2].x, currentPath.points[len-2].y);
-                    canvasCtx.lineTo(currentPath.points[len-1].x, currentPath.points[len-1].y);
-                    
-                    if (currentPath.isEraser) {
-                      canvasCtx.globalCompositeOperation = 'destination-out';
-                      canvasCtx.lineWidth = currentPath.size;
-                      canvasCtx.strokeStyle = 'rgba(0,0,0,1)';
-                    } else {
-                      canvasCtx.globalCompositeOperation = 'source-over';
-                      canvasCtx.lineWidth = currentPath.size;
-                      canvasCtx.strokeStyle = currentPath.color;
-                    }
-                    canvasCtx.lineCap = 'round';
-                    canvasCtx.lineJoin = 'round';
-                    canvasCtx.stroke();
-                    canvasCtx.globalCompositeOperation = 'source-over'; 
-                  }
-                }
-              }
-            }
-            if (!isPinching && isDrawing) isDrawing = false;
+          // Exponential Moving Average (EMA) smoothing
+          const alpha = state.smoothing ? 0.34 : 0.85;
+          if (!handState.hasSmooth) {
+            handState.smoothX = rawX;
+            handState.smoothY = rawY;
+            handState.hasSmooth = true;
+          } else {
+            handState.smoothX += (rawX - handState.smoothX) * alpha;
+            handState.smoothY += (rawY - handState.smoothY) * alpha;
           }
-        } else {
-          isDrawing = false;
-          isShapeDragging = false;
-        }
-      } catch (err) {
-        console.error("Canvas Drawing Error:", err);
-      }
-      canvasCtx.restore();
-    });
 
-    const camera = new Camera(videoElement, {
-      onFrame: async () => { await hands.send({image: videoElement}); },
-      width: 1280, height: 720
-    });
-    camera.start().catch(err => { console.error("Camera error:", err); alert("Cannot open camera."); });
+      async function acquireCameraStream() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          throw new Error('getUserMedia is not supported in this browser or context');
+        }
+
+        // Progressive fallback chain to avoid OverconstrainedError across devices
+        const constraintPresets = [
+          { video: { facingMode: { ideal: 'user' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
+          { video: { facingMode: { ideal: 'user' } }, audio: false },
+          { video: true, audio: false }
+        ];
+
+        let lastErr = null;
+        for (const constraints of constraintPresets) {
+          try {
+            return await navigator.mediaDevices.getUserMedia(constraints);
+          } catch (err) {
+            lastErr = err;
+            // Stop retrying if the user explicitly denied permission or no camera exists
+            if (err.name === 'NotAllowedError' || err.name === 'NotFoundError') {
+              throw err;
+            }
+          }
+        }
+        throw lastErr || new Error('Unable to acquire camera stream');
+      }
+
+      function stopCameraLoop() {
+        if (handLoopRafId !== null) {
+          cancelAnimationFrame(handLoopRafId);
+          handLoopRafId = null;
+        }
+        if (activeMediaStream) {
+          activeMediaStream.getTracks().forEach((track) => track.stop());
+          activeMediaStream = null;
+        }
+      }
+
+      function startHandTrackingLoop() {
+        const step = async () => {
+          if (!state.cameraReady) return;
+          if (handsInstance && videoEl.readyState >= 2 && videoEl.videoWidth > 0 && !isSendingFrame) {
+            isSendingFrame = true;
+            try {
+              await handsInstance.send({ image: videoEl });
+            } catch (frameErr) {
+              console.warn('Hand tracking frame skipped:', frameErr);
+            } finally {
+              isSendingFrame = false;
+            }
+          }
+          handLoopRafId = requestAnimationFrame(step);
+        };
+        handLoopRafId = requestAnimationFrame(step);
+      }
+
+      async function startCamera() {
+        setStatus('Starting camera & MediaPipe Hands...', 'bg-amber-400', true);
+        stopCameraLoop();
+
+        try {
+          if (typeof Hands === 'undefined') {
+            throw new Error('MediaPipe Hands script unavailable');
+          }
+
+          if (!handsInstance) {
+            handsInstance = new Hands({
+              locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+            });
+            handsInstance.setOptions({
+              maxNumHands: 1,
+              modelComplexity: 1,
+              minDetectionConfidence: 0.6,
+              minTrackingConfidence: 0.55
+            });
+            handsInstance.onResults(onHandResults);
+          }
+
+          activeMediaStream = await acquireCameraStream();
+          videoEl.srcObject = activeMediaStream;
+          await videoEl.play();
+
+          state.cameraReady = true;
+          if (autoSwitchedToStudio) {
+            applyBackgroundMode(0);
+            autoSwitchedToStudio = false;
+          }
+          cameraBanner.classList.add('hidden');
+          setStatus('AR Ready • Pinch thumb + index to draw', 'bg-emerald-400', false);
+          startHandTrackingLoop();
+        } catch (err) {
+          console.warn('Camera initialization failed, switching to Studio fallback:', err);
+          state.cameraReady = false;
+          stopCameraLoop();
+          // Switch to Dark Studio automatically so user can draw right away
+          if (state.bgModeIndex === 0) {
+            applyBackgroundMode(2);
+            autoSwitchedToStudio = true;
+          }
+          cameraBanner.classList.remove('hidden');
+          setStatus('Mouse/Touch Studio Mode Ready (No Camera)', 'bg-amber-400', false);
+        }
+      }
+
+      // ==================== BOOTSTRAP ====================
+      window.addEventListener('load', () => {
+        resizeCanvases();
+        syncSizeUI();
+        overlayLoop();
+        startCamera();
+      });
+    })();
   </script>
 </body>
 </html>
