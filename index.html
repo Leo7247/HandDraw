@@ -2,36 +2,38 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>AirCanvas AR — Spatial Drawing Studio</title>
 
-  <!-- Tailwind CSS for responsive layout utilities -->
-  <script src="https://cdn.tailwindcss.com"></script>
-
-  <!-- Google Font: Inter -->
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-
-  <!-- MediaPipe Hands & Utilities (jsDelivr CDNs) -->
-  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+  <!-- MediaPipe Hands & Utilities -->
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
 
   <style>
     :root {
-      --glass-bg: rgba(18, 20, 28, 0.56);
-      --glass-bg-hover: rgba(38, 42, 58, 0.72);
+      --glass-bg: rgba(15, 18, 28, 0.62);
+      --glass-bg-strong: rgba(14, 17, 26, 0.82);
       --glass-border: rgba(255, 255, 255, 0.16);
-      --glass-highlight: rgba(255, 255, 255, 0.28);
-      --accent-glow: rgba(56, 189, 248, 0.45);
+      --glass-highlight: rgba(255, 255, 255, 0.24);
+      --accent: #38bdf8;
+      --accent-2: #818cf8;
+      --danger: #ef4444;
+      --text-main: #f8fafc;
+      --text-dim: rgba(248, 250, 252, 0.68);
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
     }
 
-    * {
+    *, *::before, *::after {
       box-sizing: border-box;
       -webkit-tap-highlight-color: transparent;
+      -webkit-touch-callout: none;
       user-select: none;
+      -webkit-user-select: none;
     }
 
     html, body {
@@ -39,37 +41,38 @@
       padding: 0;
       width: 100%;
       height: 100%;
+      height: 100dvh;
       overflow: hidden;
-      background-color: #090b10;
-      font-family: 'Inter', system-ui, -apple-system, sans-serif;
-      color: #f8fafc;
+      background-color: #07090f;
+      font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif;
+      color: var(--text-main);
       touch-action: none;
+      overscroll-behavior: none;
     }
 
-    /* Fullscreen Viewport Stage */
+    /* ==================== STAGE & LAYERS ==================== */
     #stage {
-      position: relative;
+      position: fixed;
+      inset: 0;
       width: 100vw;
-      height: 100vh;
+      height: 100dvh;
       overflow: hidden;
-      background: #090b10;
+      background: #07090f;
     }
 
-    /* Camera Feed */
     #video {
       position: absolute;
       inset: 0;
       width: 100%;
       height: 100%;
       object-fit: cover;
-      transition: transform 0.3s ease, opacity 0.35s ease;
+      transition: transform 0.28s ease, opacity 0.35s ease;
     }
 
     #video.mirrored {
       transform: scaleX(-1);
     }
 
-    /* Background Mode Overlay (Dimmed AR, Dark Studio, Whiteboard) */
     #bg-overlay {
       position: absolute;
       inset: 0;
@@ -79,23 +82,24 @@
     }
 
     #bg-overlay.mode-ar-dim {
-      background-color: rgba(6, 8, 14, 0.55);
+      background-color: rgba(6, 9, 16, 0.56);
     }
 
     #bg-overlay.mode-dark {
-      background-color: #0b0e17;
+      background-color: #090c14;
       background-image:
-        radial-gradient(circle at 20% 20%, rgba(56, 189, 248, 0.08), transparent 45%),
-        radial-gradient(circle at 80% 80%, rgba(168, 85, 247, 0.08), transparent 45%);
+        radial-gradient(circle at 18% 20%, rgba(56, 189, 248, 0.12), transparent 46%),
+        radial-gradient(circle at 82% 80%, rgba(139, 92, 246, 0.12), transparent 46%),
+        radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 28px 28px;
     }
 
     #bg-overlay.mode-whiteboard {
       background-color: #f8fafc;
-      background-image: radial-gradient(rgba(15, 23, 42, 0.08) 1px, transparent 1px);
+      background-image: radial-gradient(rgba(15, 23, 42, 0.1) 1px, transparent 1px);
       background-size: 24px 24px;
     }
 
-    /* Dual-Canvas Pipeline */
     #draw-canvas {
       position: absolute;
       inset: 0;
@@ -103,6 +107,7 @@
       height: 100%;
       cursor: crosshair;
       touch-action: none;
+      z-index: 10;
     }
 
     #overlay-canvas {
@@ -114,77 +119,292 @@
       z-index: 40;
     }
 
-    /* VisionOS / Spatial Glassmorphism Panels */
-    .glass-panel {
-      background: var(--glass-bg);
-      backdrop-filter: blur(18px) saturate(160%);
-      -webkit-backdrop-filter: blur(18px) saturate(160%);
-      border: 1px solid var(--glass-border);
-      box-shadow:
-        0 12px 36px rgba(0, 0, 0, 0.38),
-        inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    #flash-overlay {
+      position: fixed;
+      inset: 0;
+      background: #ffffff;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 95;
+      transition: opacity 0.14s ease-out;
     }
 
-    /* HUD Interactive Buttons */
+    #flash-overlay.flash {
+      opacity: 0.88;
+      transition: none;
+    }
+
+    /* ==================== GLASSMORPHISM SYSTEM ==================== */
+    .glass-panel {
+      background: var(--glass-bg);
+      backdrop-filter: blur(22px) saturate(175%);
+      -webkit-backdrop-filter: blur(22px) saturate(175%);
+      border: 1px solid var(--glass-border);
+      box-shadow:
+        0 14px 40px rgba(0, 0, 0, 0.42),
+        inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    }
+
+    .glass-modal {
+      background: var(--glass-bg-strong);
+      backdrop-filter: blur(26px) saturate(180%);
+      -webkit-backdrop-filter: blur(26px) saturate(180%);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      box-shadow:
+        0 24px 64px rgba(0, 0, 0, 0.6),
+        inset 0 1px 0 rgba(255, 255, 255, 0.2);
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    /* ==================== HUD BUTTONS & ICONS ==================== */
     .hud-btn {
+      appearance: none;
+      -webkit-appearance: none;
       position: relative;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 0.375rem;
+      gap: 6px;
+      height: 38px;
+      padding: 0 12px;
       border-radius: 9999px;
-      color: rgba(248, 250, 252, 0.88);
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(255, 255, 255, 0.08);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      color: rgba(248, 250, 252, 0.9);
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
       transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
                   background-color 0.16s ease,
                   border-color 0.16s ease,
                   box-shadow 0.16s ease,
                   color 0.16s ease;
-      cursor: pointer;
+    }
+
+    .hud-btn svg {
+      width: 17px;
+      height: 17px;
+      flex-shrink: 0;
+      display: block;
+    }
+
+    .hud-btn.icon-only {
+      width: 38px;
+      padding: 0;
+    }
+
+    .hud-btn.compact {
+      height: 32px;
+      padding: 0 10px;
+      font-size: 11px;
+    }
+
+    .hud-btn.compact-icon {
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      font-size: 11px;
     }
 
     .hud-btn:hover,
     .hud-btn.ar-hover {
-      background: rgba(255, 255, 255, 0.16);
-      border-color: rgba(255, 255, 255, 0.32);
+      background: rgba(255, 255, 255, 0.18);
+      border-color: rgba(255, 255, 255, 0.36);
       color: #ffffff;
       transform: scale(1.06);
-      box-shadow: 0 0 18px rgba(56, 189, 248, 0.28);
+      box-shadow: 0 0 20px rgba(56, 189, 248, 0.32);
     }
 
     .hud-btn:active {
-      transform: scale(0.96);
+      transform: scale(0.95);
     }
 
     .hud-btn.active {
-      background: linear-gradient(135deg, rgba(56, 189, 248, 0.32), rgba(129, 140, 248, 0.32));
-      border-color: rgba(125, 211, 252, 0.7);
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.36), rgba(129, 140, 248, 0.36));
+      border-color: rgba(125, 211, 252, 0.8);
       color: #ffffff;
-      box-shadow: 0 0 20px rgba(56, 189, 248, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+      box-shadow: 0 0 22px rgba(56, 189, 248, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+    }
+
+    .hud-btn.primary-action {
+      background: linear-gradient(135deg, rgba(14, 165, 233, 0.45), rgba(99, 102, 241, 0.45));
+      border-color: rgba(125, 211, 252, 0.65);
+      color: #ffffff;
     }
 
     .hud-btn.danger:hover,
     .hud-btn.danger.ar-hover {
-      background: rgba(239, 68, 68, 0.28);
-      border-color: rgba(248, 113, 113, 0.6);
-      box-shadow: 0 0 18px rgba(239, 68, 68, 0.35);
+      background: rgba(239, 68, 68, 0.34);
+      border-color: rgba(248, 113, 113, 0.75);
+      box-shadow: 0 0 20px rgba(239, 68, 68, 0.4);
+    }
+
+    .hud-btn.danger-solid {
+      background: rgba(239, 68, 68, 0.38);
+      border-color: rgba(248, 113, 113, 0.7);
+      color: #ffffff;
     }
 
     .hud-btn:disabled {
-      opacity: 0.35;
+      opacity: 0.32;
       pointer-events: none;
     }
 
-    /* Color Swatches */
-    .color-swatch {
+    .divider-v {
+      width: 1px;
+      height: 24px;
+      background: rgba(255, 255, 255, 0.16);
+      margin: 0 2px;
+      flex-shrink: 0;
+    }
+
+    .divider-h {
+      width: 26px;
+      height: 1px;
+      background: rgba(255, 255, 255, 0.16);
+      margin: 2px 0;
+      flex-shrink: 0;
+    }
+
+    /* ==================== HUD ROOT & COLLAPSING ==================== */
+    #hud-root {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 30;
+    }
+
+    .hud-collapsible {
+      transition: opacity 0.28s ease, transform 0.28s ease;
+    }
+
+    .hud-hidden .hud-collapsible {
+      opacity: 0;
+      pointer-events: none !important;
+      transform: translateY(-8px) scale(0.97);
+    }
+
+    /* ==================== TOP TOOLBAR ==================== */
+    #top-toolbar-wrap {
+      position: fixed;
+      top: calc(12px + var(--safe-top));
+      left: 50%;
+      transform: translateX(-50%);
+      max-width: calc(100vw - 24px - var(--safe-left) - var(--safe-right));
+      pointer-events: auto;
+      z-index: 32;
+    }
+
+    #top-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 10px;
+      border-radius: 9999px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+    }
+
+    #top-toolbar::-webkit-scrollbar {
+      display: none;
+    }
+
+    .brand-badge {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 10px 0 4px;
+      border-right: 1px solid rgba(255, 255, 255, 0.16);
+      flex-shrink: 0;
+    }
+
+    .brand-icon {
       width: 30px;
       height: 30px;
-      border-radius: 9999px;
-      border: 2px solid rgba(255, 255, 255, 0.25);
-      transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #38bdf8, #6366f1);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 14px rgba(56, 189, 248, 0.4);
+    }
+
+    .brand-icon svg {
+      width: 16px;
+      height: 16px;
+      color: #ffffff;
+    }
+
+    .brand-title {
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      color: #ffffff;
+      white-space: nowrap;
+    }
+
+    .brand-title span {
+      color: #38bdf8;
+    }
+
+    .tool-group {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+
+    /* ==================== LEFT FLOATING DOCK ==================== */
+    #left-dock-wrap {
+      position: fixed;
+      left: calc(12px + var(--safe-left));
+      top: 50%;
+      transform: translateY(-50%);
+      pointer-events: auto;
+      z-index: 32;
+    }
+
+    #left-dock {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 8px;
+      border-radius: 28px;
+      max-height: calc(100dvh - 150px);
+      overflow-y: auto;
+      scrollbar-width: none;
+    }
+
+    #left-dock::-webkit-scrollbar {
+      display: none;
+    }
+
+    .swatch-stack {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .color-swatch {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.28);
       cursor: pointer;
-      position: relative;
+      padding: 0;
+      transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
     }
 
     .color-swatch:hover,
@@ -194,101 +414,460 @@
     }
 
     .color-swatch.active {
-      transform: scale(1.15);
+      transform: scale(1.16);
       border-color: #ffffff;
-      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.65), 0 4px 12px rgba(0, 0, 0, 0.4);
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.7), 0 4px 12px rgba(0, 0, 0, 0.45);
     }
 
-    /* HUD Hide Transition */
-    .hud-layer {
-      transition: opacity 0.28s ease, transform 0.28s ease;
+    #btn-open-palette {
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      border-radius: 50%;
+      background: conic-gradient(from 0deg, #ff3b30, #ffd60a, #34c759, #38bdf8, #a855f7, #ff3b30);
+      border: 2px solid rgba(255, 255, 255, 0.45);
     }
 
-    .hud-hidden .hud-collapsible {
-      opacity: 0;
-      pointer-events: none !important;
-      transform: translateY(-8px) scale(0.98);
+    #btn-open-palette .palette-inner {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1.5px solid rgba(255, 255, 255, 0.75);
+      display: block;
     }
 
-    /* Camera Flash Effect */
-    #flash-overlay {
+    .size-stack {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+    }
+
+    /* ==================== POPOVERS ==================== */
+    #shape-popover {
       position: fixed;
-      inset: 0;
-      background: #ffffff;
-      opacity: 0;
-      pointer-events: none;
-      z-index: 90;
-      transition: opacity 0.12s ease-out;
+      top: calc(74px + var(--safe-top));
+      left: 50%;
+      transform: translateX(-50%);
+      pointer-events: auto;
+      z-index: 45;
+      width: 320px;
+      max-width: calc(100vw - 24px);
     }
 
-    #flash-overlay.flash {
-      opacity: 0.85;
-      transition: none;
+    #palette-popover {
+      position: fixed;
+      left: calc(72px + var(--safe-left));
+      top: 50%;
+      transform: translateY(-50%);
+      pointer-events: auto;
+      z-index: 45;
+      width: 248px;
+      max-width: calc(100vw - 92px);
     }
 
-    /* Custom Range Slider */
+    .popover-card {
+      border-radius: 24px;
+      padding: 14px;
+    }
+
+    .popover-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+
+    .popover-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-dim);
+    }
+
+    .shape-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .shape-tile {
+      height: auto;
+      padding: 12px 6px;
+      border-radius: 16px;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 11px;
+    }
+
+    .shape-tile svg {
+      width: 22px;
+      height: 22px;
+    }
+
+    #palette-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      justify-items: center;
+      margin-bottom: 12px;
+    }
+
+    .popover-section {
+      padding-top: 10px;
+      margin-top: 8px;
+      border-top: 1px solid rgba(255, 255, 255, 0.14);
+    }
+
+    .popover-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--text-dim);
+    }
+
+    .stepper-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    input[type="color"]#native-color-picker {
+      width: 40px;
+      height: 28px;
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      border-radius: 8px;
+      background: transparent;
+      cursor: pointer;
+      padding: 2px;
+    }
+
     input[type="range"].glass-slider {
       -webkit-appearance: none;
       appearance: none;
-      background: rgba(255, 255, 255, 0.18);
+      flex: 1;
       height: 6px;
       border-radius: 9999px;
+      background: rgba(255, 255, 255, 0.2);
       outline: none;
     }
 
     input[type="range"].glass-slider::-webkit-slider-thumb {
       -webkit-appearance: none;
       appearance: none;
-      width: 16px;
-      height: 16px;
+      width: 18px;
+      height: 18px;
       border-radius: 50%;
       background: #38bdf8;
       border: 2px solid #ffffff;
       cursor: pointer;
-      box-shadow: 0 0 10px rgba(56, 189, 248, 0.7);
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.75);
     }
 
-    /* Air-Touch Ripple Animation */
+    /* ==================== BOTTOM-RIGHT CONTROLS ==================== */
+    #bottom-right-wrap {
+      position: fixed;
+      bottom: calc(12px + var(--safe-bottom));
+      right: calc(12px + var(--safe-right));
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      pointer-events: auto;
+      z-index: 32;
+    }
+
+    #studio-controls-pill {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 6px 8px;
+      border-radius: 9999px;
+    }
+
+    #btn-toggle-hud {
+      width: 42px;
+      height: 42px;
+      padding: 0;
+    }
+
+    /* ==================== BOTTOM-CENTER STATUS PILL ==================== */
+    #status-pill-wrap {
+      position: fixed;
+      bottom: calc(14px + var(--safe-bottom));
+      left: 50%;
+      transform: translateX(-50%);
+      pointer-events: none;
+      z-index: 31;
+      max-width: calc(100vw - 32px);
+    }
+
+    #status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      padding: 7px 15px;
+      border-radius: 9999px;
+      font-size: 12px;
+      font-weight: 500;
+      color: rgba(255, 255, 255, 0.92);
+      max-width: 100%;
+    }
+
+    #status-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .status-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .dot-amber { background: #fbbf24; box-shadow: 0 0 10px rgba(251, 191, 36, 0.7); }
+    .dot-emerald { background: #34d399; box-shadow: 0 0 10px rgba(52, 211, 153, 0.7); }
+    .dot-sky { background: #38bdf8; box-shadow: 0 0 10px rgba(56, 189, 248, 0.75); }
+
+    @keyframes pulseSoft {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.84); }
+    }
+    .dot-pulse {
+      animation: pulseSoft 1.6s infinite ease-in-out;
+    }
+
+    /* ==================== CAMERA FALLBACK BANNER ==================== */
+    #camera-fallback-banner {
+      position: fixed;
+      top: calc(74px + var(--safe-top));
+      right: calc(14px + var(--safe-right));
+      width: 296px;
+      max-width: calc(100vw - 28px);
+      pointer-events: auto;
+      z-index: 42;
+    }
+
+    .banner-card {
+      border-radius: 20px;
+      padding: 14px;
+      border-color: rgba(251, 191, 36, 0.42);
+      display: flex;
+      gap: 11px;
+      align-items: flex-start;
+    }
+
+    .banner-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: rgba(245, 158, 11, 0.2);
+      color: #fcd34d;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .banner-icon svg {
+      width: 18px;
+      height: 18px;
+    }
+
+    .banner-body h3 {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .banner-body p {
+      margin: 4px 0 0;
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: var(--text-dim);
+    }
+
+    .banner-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    /* ==================== MODALS ==================== */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(3, 6, 14, 0.62);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      pointer-events: auto;
+      z-index: 60;
+    }
+
+    .modal-card {
+      width: 100%;
+      max-width: 410px;
+      border-radius: 28px;
+      padding: 22px;
+    }
+
+    .modal-card.center {
+      max-width: 350px;
+      text-align: center;
+    }
+
+    .modal-icon-danger {
+      width: 48px;
+      height: 48px;
+      border-radius: 16px;
+      background: rgba(239, 68, 68, 0.18);
+      border: 1px solid rgba(248, 113, 113, 0.4);
+      color: #f87171;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 0 auto 12px;
+    }
+
+    .modal-icon-danger svg {
+      width: 24px;
+      height: 24px;
+    }
+
+    .modal-title {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .modal-sub {
+      margin: 6px 0 0;
+      font-size: 12.5px;
+      line-height: 1.5;
+      color: var(--text-dim);
+    }
+
+    .modal-actions {
+      display: flex;
+      justify-content: center;
+      gap: 10px;
+      margin-top: 18px;
+    }
+
+    .guide-list {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      margin-top: 14px;
+    }
+
+    .guide-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 11px 12px;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+    }
+
+    .guide-emoji {
+      font-size: 20px;
+      line-height: 1.1;
+      flex-shrink: 0;
+    }
+
+    .guide-item h4 {
+      margin: 0;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .guide-item p {
+      margin: 3px 0 0;
+      font-size: 11.5px;
+      line-height: 1.4;
+      color: var(--text-dim);
+    }
+
+    /* ==================== TOAST & RIPPLE ==================== */
+    #toast {
+      position: fixed;
+      top: calc(74px + var(--safe-top));
+      left: 50%;
+      transform: translate(-50%, 8px);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 70;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+
+    #toast.show {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+
+    #toast-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 16px;
+      border-radius: 9999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #ffffff;
+    }
+
     @keyframes arRipple {
-      0% { transform: translate(-50%, -50%) scale(0.3); opacity: 0.9; }
-      100% { transform: translate(-50%, -50%) scale(1.9); opacity: 0; }
+      0% { transform: translate(-50%, -50%) scale(0.28); opacity: 0.95; }
+      100% { transform: translate(-50%, -50%) scale(1.95); opacity: 0; }
     }
 
     .ar-ripple {
       position: fixed;
-      width: 44px;
-      height: 44px;
-      border-radius: 9999px;
-      border: 2px solid #38bdf8;
-      background: rgba(56, 189, 248, 0.2);
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      border: 2.5px solid #38bdf8;
+      background: rgba(56, 189, 248, 0.22);
       pointer-events: none;
-      z-index: 80;
+      z-index: 85;
       animation: arRipple 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
     }
 
-    /* Subtle Pulse for Status Dot */
-    @keyframes pulseSoft {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.45; transform: scale(0.85); }
-    }
-    .status-dot-pulse {
-      animation: pulseSoft 1.8s infinite ease-in-out;
+    /* ==================== RESPONSIVE BREAKPOINTS (IPAD & MOBILE) ==================== */
+    @media (max-width: 980px) {
+      .brand-badge { display: none; }
     }
 
-    /* Hide scrollbars on compact mobile toolbars */
-    .no-scrollbar::-webkit-scrollbar {
-      display: none;
-    }
-    .no-scrollbar {
-      -ms-overflow-style: none;
-      scrollbar-width: none;
+    @media (max-width: 720px) {
+      .btn-label-sm { display: none; }
+      #status-pill-wrap {
+        bottom: calc(64px + var(--safe-bottom));
+      }
+      .hud-btn { height: 36px; padding: 0 10px; }
+      .hud-btn.icon-only { width: 36px; }
+      .color-swatch { width: 26px; height: 26px; }
     }
   </style>
 </head>
 <body>
   <div id="stage">
-    <!-- 1. AR Camera Feed -->
-    <video id="video" class="mirrored" autoplay playsinline muted></video>
+    <!-- 1. AR Camera Feed (iPad Safari inline attributes included) -->
+    <video id="video" class="mirrored" autoplay playsinline webkit-playsinline muted></video>
 
     <!-- 2. Background Mode Layer -->
     <div id="bg-overlay"></div>
@@ -296,150 +875,160 @@
     <!-- 3. Persistent Drawing Canvas -->
     <canvas id="draw-canvas"></canvas>
 
-    <!-- 4. Live Overlay Canvas (Hand Skeleton, Cursor, Dwell Ring, Active Shape Preview) -->
+    <!-- 4. Live Overlay Canvas (Hand Skeleton, Pinch Tether, Cursor, Dwell Ring, Gesture Badge, Shape Preview) -->
     <canvas id="overlay-canvas"></canvas>
 
-    <!-- Camera Flash Overlay -->
+    <!-- Camera Shutter Flash -->
     <div id="flash-overlay"></div>
 
     <!-- ==================== HUD LAYER ==================== -->
-    <div id="hud-root" class="fixed inset-0 pointer-events-none z-30">
+    <div id="hud-root">
 
       <!-- TOP FLOATING TOOLBAR -->
-      <header class="hud-layer hud-collapsible fixed top-3 left-1/2 -translate-x-1/2 z-30 max-w-[96vw] pointer-events-auto">
-        <div class="glass-panel rounded-full px-2.5 py-2 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar">
+      <header id="top-toolbar-wrap" class="hud-collapsible">
+        <div id="top-toolbar" class="glass-panel">
 
-          <!-- Brand Badge (Desktop) -->
-          <div class="hidden lg:flex items-center gap-2 pl-2 pr-3 border-r border-white/15">
-            <div class="w-7 h-7 rounded-full bg-gradient-to-tr from-sky-400 to-indigo-500 flex items-center justify-center shadow-lg shadow-sky-500/30">
-              <svg class="w-4 h-4 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <!-- Brand Badge -->
+          <div class="brand-badge">
+            <div class="brand-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M12 19l7-7 3 3-7 7-3-3z"></path>
                 <path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"></path>
                 <path d="M2 2l7.586 7.586"></path>
               </svg>
             </div>
-            <span class="text-xs font-semibold tracking-wide text-white/95 whitespace-nowrap">AirCanvas <span class="text-sky-400">AR</span></span>
+            <div class="brand-title">AirCanvas <span>AR</span></div>
           </div>
 
-          <!-- Primary Modes: Brush, Shapes, Eraser -->
-          <div class="flex items-center gap-1">
-            <button id="btn-mode-draw" data-ar-clickable="true" class="hud-btn active px-3 py-2 text-xs font-medium" title="Brush Mode">
-              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <!-- Primary Modes -->
+          <div class="tool-group">
+            <button id="btn-mode-draw" data-ar-clickable="true" class="hud-btn active" title="Brush Mode">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>
               </svg>
-              <span class="hidden sm:inline">Brush</span>
+              <span class="btn-label-sm">Brush</span>
             </button>
 
-            <button id="btn-mode-shape" data-ar-clickable="true" class="hud-btn px-3 py-2 text-xs font-medium" title="Shapes Mode">
-              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <button id="btn-mode-shape" data-ar-clickable="true" class="hud-btn" title="Shapes Mode">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <rect x="3" y="3" width="8" height="8" rx="1.5"/>
                 <circle cx="17" cy="17" r="4"/>
-                <path d="M14 4l7 0-3.5 6z"/>
+                <path d="M14 4h7l-3.5 6z"/>
               </svg>
-              <span class="hidden sm:inline">Shapes</span>
+              <span class="btn-label-sm">Shapes</span>
             </button>
 
-            <button id="btn-mode-erase" data-ar-clickable="true" class="hud-btn px-3 py-2 text-xs font-medium" title="Eraser Mode">
-              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <button id="btn-mode-erase" data-ar-clickable="true" class="hud-btn" title="Eraser Mode">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/>
                 <path d="M22 21H7"/>
                 <path d="m5 11 9 9"/>
               </svg>
-              <span class="hidden sm:inline">Eraser</span>
+              <span class="btn-label-sm">Eraser</span>
             </button>
           </div>
 
-          <div class="w-px h-6 bg-white/15 mx-0.5 shrink-0"></div>
+          <div class="divider-v"></div>
 
-          <!-- Contextual Sub-bar: Brush Styles (Visible in Brush Mode) -->
-          <div id="brush-style-bar" class="flex items-center gap-1">
-            <button data-brush="classic" data-ar-clickable="true" class="hud-btn active px-2.5 py-1.5 text-[11px] font-medium" title="Classic Pen">Classic</button>
-            <button data-brush="neon" data-ar-clickable="true" class="hud-btn px-2.5 py-1.5 text-[11px] font-medium" title="Neon Glow">Neon</button>
-            <button data-brush="rainbow" data-ar-clickable="true" class="hud-btn px-2.5 py-1.5 text-[11px] font-medium" title="Rainbow Hue">Rainbow</button>
-            <button data-brush="highlighter" data-ar-clickable="true" class="hud-btn px-2.5 py-1.5 text-[11px] font-medium" title="Highlighter">Marker</button>
-            <button data-brush="sparkle" data-ar-clickable="true" class="hud-btn px-2.5 py-1.5 text-[11px] font-medium" title="Sparkle Spray">Sparkle</button>
+          <!-- Contextual Sub-bar: Brush Styles -->
+          <div id="brush-style-bar" class="tool-group">
+            <button data-brush="classic" data-ar-clickable="true" class="hud-btn compact active" title="Classic Pen">Classic</button>
+            <button data-brush="neon" data-ar-clickable="true" class="hud-btn compact" title="Neon Glow">Neon</button>
+            <button data-brush="rainbow" data-ar-clickable="true" class="hud-btn compact" title="Rainbow Hue">Rainbow</button>
+            <button data-brush="highlighter" data-ar-clickable="true" class="hud-btn compact" title="Highlighter">Marker</button>
+            <button data-brush="sparkle" data-ar-clickable="true" class="hud-btn compact" title="Sparkle Star-Dust">Sparkle</button>
           </div>
 
-          <!-- Contextual Sub-bar: Shape Picker Trigger (Visible in Shape Mode) -->
-          <div id="shape-quick-bar" class="hidden items-center gap-1">
-            <button id="btn-open-shapes" data-ar-clickable="true" class="hud-btn px-3 py-1.5 text-xs font-medium">
+          <!-- Contextual Sub-bar: Shape Picker Trigger -->
+          <div id="shape-quick-bar" class="tool-group hidden">
+            <button id="btn-open-shapes" data-ar-clickable="true" class="hud-btn compact">
               <span id="active-shape-label">Line</span>
-              <svg class="w-3.5 h-3.5 opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 9 6 6 6-6"/></svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 9 6 6 6-6"/></svg>
             </button>
-            <button id="btn-shape-fill" data-ar-clickable="true" class="hud-btn px-2.5 py-1.5 text-[11px] font-medium" title="Toggle Fill or Outline">Outline</button>
+            <button id="btn-shape-fill" data-ar-clickable="true" class="hud-btn compact" title="Toggle Outline or Filled">Outline</button>
           </div>
 
-          <div class="w-px h-6 bg-white/15 mx-0.5 shrink-0"></div>
+          <div class="divider-v"></div>
 
-          <!-- Actions: Undo, Redo, Clear, Snapshot -->
-          <div class="flex items-center gap-1">
-            <button id="btn-undo" data-ar-clickable="true" class="hud-btn w-9 h-9" title="Undo (Ctrl+Z)" disabled>
-              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <!-- Symmetry Mode Toggle -->
+          <button id="btn-symmetry" data-ar-clickable="true" class="hud-btn icon-only" title="Mirror Symmetry Drawing">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3v18" stroke-dasharray="3 3"/>
+              <path d="M8 7 3 12l5 5"/>
+              <path d="m16 7 5 5-5 5"/>
+            </svg>
+          </button>
+
+          <div class="divider-v"></div>
+
+          <!-- Actions: Undo, Redo, Clear, Save -->
+          <div class="tool-group">
+            <button id="btn-undo" data-ar-clickable="true" class="hud-btn icon-only" title="Undo (Ctrl+Z or Peace Sign)" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>
               </svg>
             </button>
-            <button id="btn-redo" data-ar-clickable="true" class="hud-btn w-9 h-9" title="Redo (Ctrl+Y)" disabled>
-              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <button id="btn-redo" data-ar-clickable="true" class="hud-btn icon-only" title="Redo (Ctrl+Y)" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7"/>
               </svg>
             </button>
-            <button id="btn-clear" data-ar-clickable="true" class="hud-btn danger w-9 h-9" title="Clear Canvas">
-              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <button id="btn-clear" data-ar-clickable="true" class="hud-btn icon-only danger" title="Clear Canvas">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>
               </svg>
             </button>
-            <button id="btn-export" data-ar-clickable="true" class="hud-btn px-3 h-9 text-xs font-medium bg-sky-500/25 border-sky-400/40" title="Save Snapshot PNG">
-              <svg class="w-4 h-4 text-sky-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <button id="btn-export" data-ar-clickable="true" class="hud-btn primary-action" title="Save Snapshot PNG">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/>
                 <circle cx="12" cy="13" r="3"/>
               </svg>
-              <span class="hidden md:inline">Save</span>
+              <span class="btn-label-sm">Save</span>
             </button>
           </div>
         </div>
       </header>
 
       <!-- SHAPE SELECTOR POPOVER -->
-      <div id="shape-popover" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-40 pointer-events-auto">
-        <div class="glass-panel rounded-3xl p-4 w-[310px] sm:w-[340px]">
-          <div class="flex items-center justify-between mb-3">
-            <span class="text-xs font-semibold uppercase tracking-wider text-white/75">Select Shape</span>
-            <button id="btn-close-shapes" data-ar-clickable="true" class="hud-btn w-7 h-7 text-xs">✕</button>
+      <div id="shape-popover" class="hidden">
+        <div class="glass-modal popover-card">
+          <div class="popover-header">
+            <span class="popover-title">Select Shape</span>
+            <button id="btn-close-shapes" data-ar-clickable="true" class="hud-btn compact-icon">✕</button>
           </div>
-          <div class="grid grid-cols-3 gap-2">
-            <button data-shape="line" data-ar-clickable="true" class="hud-btn active flex-col py-3 rounded-2xl text-xs">
-              <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="5" y1="19" x2="19" y2="5"/></svg>
+          <div class="shape-grid">
+            <button data-shape="line" data-ar-clickable="true" class="hud-btn shape-tile active">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="5" y1="19" x2="19" y2="5"/></svg>
               <span>Line</span>
             </button>
-            <button data-shape="arrow" data-ar-clickable="true" class="hud-btn flex-col py-3 rounded-2xl text-xs">
-              <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="5" y1="19" x2="19" y2="5"/><polyline points="10 5 19 5 19 14"/></svg>
+            <button data-shape="arrow" data-ar-clickable="true" class="hud-btn shape-tile">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="5" y1="19" x2="19" y2="5"/><polyline points="10 5 19 5 19 14"/></svg>
               <span>Arrow</span>
             </button>
-            <button data-shape="rect" data-ar-clickable="true" class="hud-btn flex-col py-3 rounded-2xl text-xs">
-              <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="4" y="5" width="16" height="14" rx="2"/></svg>
+            <button data-shape="rect" data-ar-clickable="true" class="hud-btn shape-tile">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="4" y="5" width="16" height="14" rx="2"/></svg>
               <span>Rect</span>
             </button>
-            <button data-shape="circle" data-ar-clickable="true" class="hud-btn flex-col py-3 rounded-2xl text-xs">
-              <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="8"/></svg>
+            <button data-shape="circle" data-ar-clickable="true" class="hud-btn shape-tile">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="8"/></svg>
               <span>Circle</span>
             </button>
-            <button data-shape="triangle" data-ar-clickable="true" class="hud-btn flex-col py-3 rounded-2xl text-xs">
-              <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="12 4 21 19 3 19"/></svg>
+            <button data-shape="triangle" data-ar-clickable="true" class="hud-btn shape-tile">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="12 4 21 19 3 19"/></svg>
               <span>Triangle</span>
             </button>
-            <button data-shape="star" data-ar-clickable="true" class="hud-btn flex-col py-3 rounded-2xl text-xs">
-              <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+            <button data-shape="star" data-ar-clickable="true" class="hud-btn shape-tile">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
               <span>Star</span>
             </button>
           </div>
         </div>
       </div>
 
-      <!-- LEFT FLOATING DOCK (Colors, Size, Opacity) -->
-      <aside class="hud-layer hud-collapsible fixed left-3 top-1/2 -translate-y-1/2 z-30 pointer-events-auto">
-        <div class="glass-panel rounded-3xl p-2.5 flex flex-col items-center gap-2.5">
-          <!-- Quick Vibrant Swatches -->
-          <div id="quick-swatches" class="flex flex-col items-center gap-2">
+      <!-- LEFT FLOATING DOCK -->
+      <aside id="left-dock-wrap" class="hud-collapsible">
+        <div id="left-dock" class="glass-panel">
+          <div id="quick-swatches" class="swatch-stack">
             <button data-color="#38BDF8" data-ar-clickable="true" class="color-swatch active" style="background:#38BDF8" title="Sky Cyan"></button>
             <button data-color="#FF3B30" data-ar-clickable="true" class="color-swatch" style="background:#FF3B30" title="Crimson Red"></button>
             <button data-color="#34C759" data-ar-clickable="true" class="color-swatch" style="background:#34C759" title="Emerald Green"></button>
@@ -448,185 +1037,216 @@
             <button data-color="#FFFFFF" data-ar-clickable="true" class="color-swatch" style="background:#FFFFFF" title="Pure White"></button>
           </div>
 
-          <!-- Custom Palette Button -->
-          <button id="btn-open-palette" data-ar-clickable="true" class="hud-btn w-8 h-8 rounded-full" title="Custom 16-Color Palette"
-            style="background: conic-gradient(from 0deg, #ff3b30, #ffd60a, #34c759, #38bdf8, #a855f7, #ff3b30);">
-            <span class="w-3.5 h-3.5 rounded-full bg-slate-900/80 border border-white/60"></span>
+          <button id="btn-open-palette" data-ar-clickable="true" class="hud-btn" title="16-Color Palette & Fine Size">
+            <span class="palette-inner"></span>
           </button>
 
-          <div class="w-6 h-px bg-white/15"></div>
+          <div class="divider-h"></div>
 
-          <!-- Size Presets (S, M, L, XL) -->
-          <div class="flex flex-col items-center gap-1.5">
-            <button data-size="4" data-ar-clickable="true" class="hud-btn w-8 h-8 text-[10px] font-bold" title="Small Size">S</button>
-            <button data-size="10" data-ar-clickable="true" class="hud-btn active w-8 h-8 text-[10px] font-bold" title="Medium Size">M</button>
-            <button data-size="22" data-ar-clickable="true" class="hud-btn w-8 h-8 text-[10px] font-bold" title="Large Size">L</button>
-            <button data-size="42" data-ar-clickable="true" class="hud-btn w-8 h-8 text-[10px] font-bold" title="XL Size">XL</button>
+          <div class="size-stack">
+            <button data-size="4" data-ar-clickable="true" class="hud-btn compact-icon" title="Small">S</button>
+            <button data-size="10" data-ar-clickable="true" class="hud-btn compact-icon active" title="Medium">M</button>
+            <button data-size="22" data-ar-clickable="true" class="hud-btn compact-icon" title="Large">L</button>
+            <button data-size="42" data-ar-clickable="true" class="hud-btn compact-icon" title="Extra Large">XL</button>
           </div>
 
-          <div class="w-6 h-px bg-white/15"></div>
+          <div class="divider-h"></div>
 
-          <!-- Opacity Quick Toggle -->
-          <button id="btn-opacity" data-ar-clickable="true" class="hud-btn w-9 h-8 text-[10px] font-semibold" title="Cycle Opacity (100% / 60% / 30%)">
-            100%
-          </button>
+          <button id="btn-opacity" data-ar-clickable="true" class="hud-btn compact" style="padding:0 8px; width:42px;" title="Cycle Opacity">100%</button>
         </div>
       </aside>
 
       <!-- CUSTOM COLOR PALETTE POPOVER -->
-      <div id="palette-popover" class="hidden fixed left-20 top-1/2 -translate-y-1/2 z-40 pointer-events-auto">
-        <div class="glass-panel rounded-3xl p-4 w-[240px]">
-          <div class="flex items-center justify-between mb-3">
-            <span class="text-xs font-semibold uppercase tracking-wider text-white/75">Color Palette</span>
-            <button id="btn-close-palette" data-ar-clickable="true" class="hud-btn w-7 h-7 text-xs">✕</button>
+      <div id="palette-popover" class="hidden">
+        <div class="glass-modal popover-card">
+          <div class="popover-header">
+            <span class="popover-title">Color & Size</span>
+            <button id="btn-close-palette" data-ar-clickable="true" class="hud-btn compact-icon">✕</button>
           </div>
-          <div id="palette-grid" class="grid grid-cols-4 gap-2.5 mb-3">
-            <!-- Populated by JS -->
-          </div>
-          <div class="pt-2.5 border-t border-white/15 flex items-center justify-between gap-2">
-            <label for="native-color-picker" class="text-xs text-white/75">Custom:</label>
-            <input id="native-color-picker" type="color" value="#38BDF8" class="w-10 h-7 rounded cursor-pointer bg-transparent border-0" />
-          </div>
-          <div class="pt-2.5 mt-2 border-t border-white/15">
-            <div class="flex items-center justify-between text-[11px] text-white/75 mb-1">
-              <span>Fine Size</span>
-              <span id="size-readout">10px</span>
+          <div id="palette-grid"></div>
+          <div class="popover-section">
+            <div class="popover-row">
+              <label for="native-color-picker">Custom Color</label>
+              <input id="native-color-picker" type="color" value="#38BDF8" />
             </div>
-            <input id="size-slider" type="range" min="2" max="64" value="10" class="glass-slider w-full" />
+          </div>
+          <div class="popover-section">
+            <div class="popover-row">
+              <span>Fine Size</span>
+              <span id="size-readout" style="color:#ffffff;font-weight:700;">10px</span>
+            </div>
+            <div class="stepper-row">
+              <button id="btn-size-minus" data-ar-clickable="true" class="hud-btn compact-icon" title="Decrease Size">−</button>
+              <input id="size-slider" type="range" min="2" max="64" value="10" class="glass-slider" />
+              <button id="btn-size-plus" data-ar-clickable="true" class="hud-btn compact-icon" title="Increase Size">+</button>
+            </div>
           </div>
         </div>
       </div>
 
-      <!-- BOTTOM-RIGHT COMPACT CONTROLS -->
-      <div class="fixed bottom-3 right-3 z-30 flex items-center gap-1.5 pointer-events-auto">
-        <div class="hud-layer hud-collapsible glass-panel rounded-full px-2 py-1.5 flex items-center gap-1">
-          <!-- Background Mode Cycle -->
-          <button id="btn-bg-mode" data-ar-clickable="true" class="hud-btn px-2.5 h-8 text-[11px] font-medium" title="Cycle Background Mode">
-            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/></svg>
-            <span id="bg-mode-label" class="hidden sm:inline">AR</span>
+      <!-- BOTTOM-RIGHT CONTROLS -->
+      <div id="bottom-right-wrap">
+        <div id="studio-controls-pill" class="glass-panel hud-collapsible">
+          <!-- Background Mode -->
+          <button id="btn-bg-mode" data-ar-clickable="true" class="hud-btn compact" title="Cycle Background Mode">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/></svg>
+            <span id="bg-mode-label" class="btn-label-sm">AR</span>
           </button>
 
-          <!-- Hand Skeleton Toggle -->
-          <button id="btn-skeleton" data-ar-clickable="true" class="hud-btn active w-8 h-8" title="Toggle Hand Skeleton">
-            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"/>
-              <path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>
+          <!-- Front / Rear Camera Switch (iPad & Mobile) -->
+          <button id="btn-flip-camera" data-ar-clickable="true" class="hud-btn compact-icon" title="Switch Front / Rear Camera">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/>
+              <path d="M13 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5"/>
+              <circle cx="12" cy="12" r="3"/>
+              <path d="m18 22-3-3 3-3"/>
+              <path d="m6 2 3 3-3 3"/>
             </svg>
           </button>
 
-          <!-- Stabilizer / Smoothing Toggle -->
-          <button id="btn-smooth" data-ar-clickable="true" class="hud-btn active w-8 h-8" title="Toggle Stroke Stabilizer">
-            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 12c3-6 7-6 10 0s7 6 10 0"/></svg>
+          <!-- Hands-Free Air Gestures Toggle -->
+          <button id="btn-air-gestures" data-ar-clickable="true" class="hud-btn compact-icon active" title="Toggle Air Gestures (Peace=Undo, Fist=Eraser)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"/>
+              <path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"/>
+              <path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"/>
+              <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>
+            </svg>
+          </button>
+
+          <!-- Skeleton Toggle -->
+          <button id="btn-skeleton" data-ar-clickable="true" class="hud-btn compact-icon active" title="Toggle Hand Skeleton">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="5" r="2"/><circle cx="6" cy="12" r="2"/><circle cx="18" cy="12" r="2"/><circle cx="12" cy="19" r="2"/>
+              <path d="M12 7v10M7.5 11l3-4.5M16.5 11l-3-4.5"/>
+            </svg>
+          </button>
+
+          <!-- Stabilizer Toggle -->
+          <button id="btn-smooth" data-ar-clickable="true" class="hud-btn compact-icon active" title="Toggle Stroke Stabilizer">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 12c3-6 7-6 10 0s7 6 10 0"/></svg>
           </button>
 
           <!-- Sound Toggle -->
-          <button id="btn-sound" data-ar-clickable="true" class="hud-btn active w-8 h-8" title="Toggle UI Click Sound">
-            <svg id="icon-sound-on" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <button id="btn-sound" data-ar-clickable="true" class="hud-btn compact-icon active" title="Toggle UI Click Sound">
+            <svg id="icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
             </svg>
-            <svg id="icon-sound-off" class="w-4 h-4 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg id="icon-sound-off" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>
             </svg>
           </button>
 
           <!-- Mirror Camera Toggle -->
-          <button id="btn-mirror" data-ar-clickable="true" class="hud-btn active w-8 h-8" title="Toggle Camera Mirror">
-            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <button id="btn-mirror" data-ar-clickable="true" class="hud-btn compact-icon active" title="Toggle Camera Mirror">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M12 3v18"/><path d="m8 7-5 5 5 5"/><path d="m16 7 5 5-5 5"/>
             </svg>
           </button>
 
-          <!-- Help / Gestures Modal -->
-          <button id="btn-help" data-ar-clickable="true" class="hud-btn w-8 h-8 text-xs font-bold" title="Gesture Guide & Help">?</button>
+          <!-- Gesture Guide -->
+          <button id="btn-help" data-ar-clickable="true" class="hud-btn compact-icon" title="AR Gesture Guide">?</button>
         </div>
 
         <!-- Always-Visible Hide/Show HUD Toggle -->
-        <button id="btn-toggle-hud" data-ar-clickable="true" class="glass-panel hud-btn w-10 h-10" title="Hide / Show HUD">
-          <svg id="icon-eye-open" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
-          <svg id="icon-eye-closed" class="w-4 h-4 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
+        <button id="btn-toggle-hud" data-ar-clickable="true" class="glass-panel hud-btn" title="Hide / Show HUD">
+          <svg id="icon-eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+          <svg id="icon-eye-closed" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
         </button>
       </div>
 
       <!-- BOTTOM-CENTER LIVE STATUS PILL -->
-      <div class="hud-layer hud-collapsible fixed bottom-3 left-1/2 -translate-x-1/2 z-30 pointer-events-none">
-        <div class="glass-panel rounded-full px-4 py-1.5 flex items-center gap-2.5 max-w-[90vw]">
-          <span id="status-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400 status-dot-pulse shrink-0"></span>
-          <span id="status-text" class="text-xs font-medium text-white/90 truncate">Initializing AR Hand Tracking...</span>
+      <div id="status-pill-wrap" class="hud-collapsible">
+        <div id="status-pill" class="glass-panel">
+          <span id="status-dot" class="status-dot dot-amber dot-pulse"></span>
+          <span id="status-text">Initializing AR Hand Tracking...</span>
         </div>
       </div>
 
-      <!-- CAMERA FALLBACK BANNER (Shown only if camera fails or denied) -->
-      <div id="camera-fallback-banner" class="hidden fixed top-20 right-3 z-35 pointer-events-auto max-w-xs">
-        <div class="glass-panel rounded-2xl p-3.5 border-amber-400/40">
-          <div class="flex items-start gap-2.5">
-            <div class="w-8 h-8 rounded-full bg-amber-500/20 text-amber-300 flex items-center justify-center shrink-0">
-              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-            </div>
-            <div class="flex-1">
-              <p class="text-xs font-semibold text-white">Camera Unavailable</p>
-              <p class="text-[11px] text-white/70 mt-0.5 leading-relaxed">Draw immediately with mouse or touch in Studio Mode, or retry camera access.</p>
-              <div class="flex items-center gap-2 mt-2.5">
-                <button id="btn-retry-camera" data-ar-clickable="true" class="hud-btn active px-3 py-1 text-[11px] font-medium">Retry Camera</button>
-                <button id="btn-dismiss-banner" data-ar-clickable="true" class="hud-btn px-2.5 py-1 text-[11px]">Dismiss</button>
-              </div>
+      <!-- CAMERA FALLBACK BANNER -->
+      <div id="camera-fallback-banner" class="hidden">
+        <div class="glass-modal banner-card">
+          <div class="banner-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          </div>
+          <div class="banner-body">
+            <h3>Camera Unavailable</h3>
+            <p>Draw right away with Apple Pencil, touch, or mouse in Dark Studio Mode, or retry camera access.</p>
+            <div class="banner-actions">
+              <button id="btn-retry-camera" data-ar-clickable="true" class="hud-btn compact active">Retry Camera</button>
+              <button id="btn-dismiss-banner" data-ar-clickable="true" class="hud-btn compact">Dismiss</button>
             </div>
           </div>
         </div>
       </div>
 
       <!-- CLEAR CONFIRMATION MODAL -->
-      <div id="clear-modal" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 pointer-events-auto">
-        <div class="glass-panel rounded-3xl p-6 max-w-sm w-full text-center">
-          <div class="w-12 h-12 rounded-2xl bg-red-500/20 border border-red-400/40 text-red-400 flex items-center justify-center mx-auto mb-3">
-            <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+      <div id="clear-modal" class="modal-backdrop hidden">
+        <div class="glass-modal modal-card center">
+          <div class="modal-icon-danger">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
           </div>
-          <h2 class="text-base font-semibold text-white">Clear Entire Canvas?</h2>
-          <p class="text-xs text-white/70 mt-1.5">This removes all strokes and shapes. You can still press Undo to restore them.</p>
-          <div class="flex items-center justify-center gap-3 mt-5">
-            <button id="btn-clear-cancel" data-ar-clickable="true" class="hud-btn px-5 py-2.5 text-xs font-medium">Cancel</button>
-            <button id="btn-clear-confirm" data-ar-clickable="true" class="hud-btn danger px-5 py-2.5 text-xs font-semibold bg-red-500/30 border-red-400/50">Yes, Clear</button>
+          <h2 class="modal-title">Clear Entire Canvas?</h2>
+          <p class="modal-sub">All strokes and shapes will be cleared. You can still press Undo anytime to restore them.</p>
+          <div class="modal-actions">
+            <button id="btn-clear-cancel" data-ar-clickable="true" class="hud-btn">Cancel</button>
+            <button id="btn-clear-confirm" data-ar-clickable="true" class="hud-btn danger danger-solid">Yes, Clear</button>
           </div>
         </div>
       </div>
 
-      <!-- HELP / GESTURES MODAL -->
-      <div id="help-modal" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 pointer-events-auto">
-        <div class="glass-panel rounded-3xl p-6 max-w-md w-full">
-          <div class="flex items-center justify-between mb-4">
-            <h2 class="text-base font-semibold text-white">AirCanvas AR — Gesture Guide</h2>
-            <button id="btn-close-help" data-ar-clickable="true" class="hud-btn w-8 h-8 text-xs">✕</button>
+      <!-- HELP / FULL-AR GESTURE GUIDE MODAL -->
+      <div id="help-modal" class="modal-backdrop hidden">
+        <div class="glass-modal modal-card">
+          <div class="popover-header" style="margin-bottom:4px;">
+            <h2 class="modal-title">Full-AR Hand Control</h2>
+            <button id="btn-close-help" data-ar-clickable="true" class="hud-btn compact-icon">✕</button>
           </div>
-          <div class="space-y-3 text-xs text-white/85">
-            <div class="flex items-start gap-3 p-3 rounded-2xl bg-white/5 border border-white/10">
-              <span class="text-lg">🤏</span>
+          <div class="guide-list">
+            <div class="guide-item">
+              <span class="guide-emoji">🤏</span>
               <div>
-                <p class="font-semibold text-white">Pinch (Thumb + Index) to Draw</p>
-                <p class="text-white/65 mt-0.5">Bring your thumb and index fingertip together to draw smooth strokes or drag out shapes. Release to lift the pen.</p>
+                <h4>Pinch (Thumb + Index) to Draw</h4>
+                <p>Pinch thumb and index fingertips together to draw strokes or drag out shapes. Release to lift the pen.</p>
               </div>
             </div>
-            <div class="flex items-start gap-3 p-3 rounded-2xl bg-white/5 border border-white/10">
-              <span class="text-lg">☝️</span>
+            <div class="guide-item">
+              <span class="guide-emoji">☝️</span>
               <div>
-                <p class="font-semibold text-white">Hover to Air-Click Buttons</p>
-                <p class="text-white/65 mt-0.5">Point your index finger over any HUD button and hold for half a second until the cyan ring completes.</p>
+                <h4>Hover Index Finger to Air-Click</h4>
+                <p>Point at any HUD button, color, brush, or size stepper and hold for 0.45s until the cyan ring completes.</p>
               </div>
             </div>
-            <div class="flex items-start gap-3 p-3 rounded-2xl bg-white/5 border border-white/10">
-              <span class="text-lg">🖱️</span>
+            <div class="guide-item">
+              <span class="guide-emoji">✌️</span>
               <div>
-                <p class="font-semibold text-white">Hybrid Mouse & Touch Support</p>
-                <p class="text-white/65 mt-0.5">Click any button or draw directly on the canvas with your mouse, stylus, or touchscreen anytime.</p>
+                <h4>Hold Peace Sign to Undo</h4>
+                <p>Raise index + middle fingers for 0.8s to undo your last stroke hands-free.</p>
+              </div>
+            </div>
+            <div class="guide-item">
+              <span class="guide-emoji">✊</span>
+              <div>
+                <h4>Hold Closed Fist to Toggle Eraser</h4>
+                <p>Make a fist for 0.85s to switch between Brush and Eraser without touching the screen.</p>
+              </div>
+            </div>
+            <div class="guide-item">
+              <span class="guide-emoji">📱</span>
+              <div>
+                <h4>iPad Safari, Apple Pencil & Camera Flip</h4>
+                <p>Switch Front/Rear camera anytime, or draw smoothly with Apple Pencil, touch, or mouse.</p>
               </div>
             </div>
           </div>
-          <button id="btn-help-gotit" data-ar-clickable="true" class="hud-btn active w-full py-2.5 mt-5 text-xs font-semibold">Got It</button>
+          <button id="btn-help-gotit" data-ar-clickable="true" class="hud-btn active" style="width:100%;margin-top:16px;">Got It</button>
         </div>
       </div>
 
       <!-- TOAST NOTIFICATION -->
-      <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 opacity-0 pointer-events-none transition-all duration-300 translate-y-2">
-        <div class="glass-panel rounded-full px-4 py-2 text-xs font-medium text-white flex items-center gap-2">
-          <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+      <div id="toast">
+        <div id="toast-pill" class="glass-modal">
+          <span class="status-dot dot-sky"></span>
           <span id="toast-msg">Saved!</span>
         </div>
       </div>
@@ -638,6 +1258,11 @@
     (() => {
       'use strict';
 
+      // ==================== SAFARI & IPADOS GESTURE GUARDS ====================
+      document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
+      document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
+      document.addEventListener('gestureend', (e) => e.preventDefault(), { passive: false });
+
       // ==================== DOM REFERENCES ====================
       const videoEl = document.getElementById('video');
       const bgOverlay = document.getElementById('bg-overlay');
@@ -648,14 +1273,12 @@
       const hudRoot = document.getElementById('hud-root');
       const flashOverlay = document.getElementById('flash-overlay');
 
-      // Status & Notifications
       const statusDot = document.getElementById('status-dot');
       const statusText = document.getElementById('status-text');
       const cameraBanner = document.getElementById('camera-fallback-banner');
       const toastEl = document.getElementById('toast');
       const toastMsg = document.getElementById('toast-msg');
 
-      // Toolbars & Popovers
       const brushStyleBar = document.getElementById('brush-style-bar');
       const shapeQuickBar = document.getElementById('shape-quick-bar');
       const shapePopover = document.getElementById('shape-popover');
@@ -669,15 +1292,18 @@
         brushStyle: 'classic',   // 'classic' | 'neon' | 'rainbow' | 'highlighter' | 'sparkle'
         shapeType: 'line',       // 'line' | 'arrow' | 'rect' | 'circle' | 'triangle' | 'star'
         shapeFilled: false,
+        symmetry: false,
         color: '#38BDF8',
         penSize: 10,
         eraserSize: 32,
         opacity: 1.0,
-        bgModeIndex: 0,          // 0: AR, 1: Dimmed AR, 2: Dark Studio, 3: Whiteboard
+        bgModeIndex: 0,
         showSkeleton: true,
+        airGestures: true,
         smoothing: true,
         soundEnabled: true,
         mirrored: true,
+        facingMode: 'user',      // 'user' | 'environment'
         hudHidden: false,
         cameraReady: false
       };
@@ -698,7 +1324,7 @@
         '#FFFFFF', '#CBD5E1', '#64748B', '#0F172A'
       ];
 
-      // Vector History Stack (Normalized [0..1] coordinates for lossless resize/undo/redo)
+      // Vector History (Normalized [0..1] coordinates for lossless resize/rotation/undo/redo)
       let history = [];
       let redoStack = [];
       let activeStroke = null;
@@ -710,8 +1336,11 @@
         detected: false,
         smoothX: 0,
         smoothY: 0,
+        thumbX: 0,
+        thumbY: 0,
         hasSmooth: false,
         isPinching: false,
+        pinchRatio: 1.0,
         landmarks: null
       };
 
@@ -726,11 +1355,29 @@
         progress: 0
       };
 
-      // Pointer (Mouse / Touch) Drawing State
+      // Mid-Air Gesture Hold State (Peace = Undo, Fist = Toggle Eraser)
+      const gestureHold = {
+        type: null,          // 'peace' | 'fist' | null
+        startTime: 0,
+        progress: 0,
+        lastTriggeredAt: 0
+      };
+
       let isPointerDrawing = false;
 
-      // ==================== WEB AUDIO API FEEDBACK ====================
+      // ==================== WEB AUDIO API (SAFARI UNLOCK SAFE) ====================
       let audioCtx = null;
+      function unlockAudio() {
+        try {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (!AudioContextClass) return;
+          if (!audioCtx) audioCtx = new AudioContextClass();
+          if (audioCtx.state === 'suspended') audioCtx.resume();
+        } catch (_) {}
+      }
+      window.addEventListener('touchstart', unlockAudio, { once: true, passive: true });
+      window.addEventListener('pointerdown', unlockAudio, { once: true, passive: true });
+
       function playClickSound(freq = 660, duration = 0.055) {
         if (!state.soundEnabled) return;
         try {
@@ -751,27 +1398,23 @@
           gain.connect(audioCtx.destination);
           osc.start();
           osc.stop(audioCtx.currentTime + duration);
-        } catch (_) {
-          // Ignore audio context restrictions
-        }
+        } catch (_) {}
       }
 
-      // ==================== TOAST & STATUS HELPERS ====================
+      // ==================== TOAST, STATUS & RIPPLE ====================
       let toastTimer = null;
       function showToast(message) {
         toastMsg.textContent = message;
-        toastEl.classList.remove('opacity-0', 'translate-y-2');
-        toastEl.classList.add('opacity-100', 'translate-y-0');
+        toastEl.classList.add('show');
         clearTimeout(toastTimer);
         toastTimer = setTimeout(() => {
-          toastEl.classList.add('opacity-0', 'translate-y-2');
-          toastEl.classList.remove('opacity-100', 'translate-y-0');
-        }, 2100);
+          toastEl.classList.remove('show');
+        }, 2000);
       }
 
-      function setStatus(text, colorClass = 'bg-sky-400', pulse = false) {
+      function setStatus(text, dotClass = 'dot-sky', pulse = false) {
         statusText.textContent = text;
-        statusDot.className = `w-2.5 h-2.5 rounded-full shrink-0 ${colorClass} ${pulse ? 'status-dot-pulse' : ''}`;
+        statusDot.className = `status-dot ${dotClass} ${pulse ? 'dot-pulse' : ''}`;
       }
 
       function spawnRipple(x, y) {
@@ -783,24 +1426,82 @@
         setTimeout(() => el.remove(), 450);
       }
 
-      // ==================== CANVAS RESIZE & PIPELINE ====================
+      // ==================== OBJECT-FIT: COVER COORDINATE MAPPING (IPAD 4:3 FIX) ====================
+      function mapVideoNormToScreen(nx, ny) {
+        const cw = window.innerWidth;
+        const ch = window.innerHeight;
+        const vw = videoEl.videoWidth;
+        const vh = videoEl.videoHeight;
+
+        let x = nx;
+        let y = ny;
+
+        if (vw > 0 && vh > 0) {
+          const videoAspect = vw / vh;
+          const screenAspect = cw / ch;
+          if (videoAspect > screenAspect) {
+            // Video wider than screen -> left/right cropped
+            const visibleWidthRatio = screenAspect / videoAspect;
+            const offset = (1 - visibleWidthRatio) / 2;
+            x = (nx - offset) / visibleWidthRatio;
+          } else {
+            // Video taller than screen -> top/bottom cropped
+            const visibleHeightRatio = videoAspect / screenAspect;
+            const offset = (1 - visibleHeightRatio) / 2;
+            y = (ny - offset) / visibleHeightRatio;
+          }
+        }
+
+        if (state.mirrored) {
+          x = 1 - x;
+        }
+        return { x: x * cw, y: y * ch };
+      }
+
+      // ==================== HIGH-DPI CANVAS RESIZE ====================
       function resizeCanvases() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const w = window.innerWidth;
         const h = window.innerHeight;
-        drawCanvas.width = w;
-        drawCanvas.height = h;
-        overlayCanvas.width = w;
-        overlayCanvas.height = h;
+
+        drawCanvas.width = Math.round(w * dpr);
+        drawCanvas.height = Math.round(h * dpr);
+        drawCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        overlayCanvas.width = Math.round(w * dpr);
+        overlayCanvas.height = Math.round(h * dpr);
+        overlayCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
         redrawAll();
       }
       window.addEventListener('resize', resizeCanvases);
+      window.addEventListener('orientationchange', () => setTimeout(resizeCanvases, 160));
 
       // ==================== RENDERING ENGINE ====================
       function getActiveSize() {
         return state.mode === 'erase' ? state.eraserSize : state.penSize;
       }
 
-      function renderStroke(ctx, item, w, h) {
+      function drawSmoothPath(ctx, pts, w, h, mirrorX = false) {
+        ctx.beginPath();
+        const px = (p) => (mirrorX ? (1 - p.x) : p.x) * w;
+        const py = (p) => p.y * h;
+
+        if (pts.length === 1) {
+          ctx.arc(px(pts[0]), py(pts[0]), 0.5, 0, Math.PI * 2);
+          return;
+        }
+        ctx.moveTo(px(pts[0]), py(pts[0]));
+        for (let i = 1; i < pts.length - 1; i++) {
+          const xc = (px(pts[i]) + px(pts[i + 1])) * 0.5;
+          const yc = (py(pts[i]) + py(pts[i + 1])) * 0.5;
+          ctx.quadraticCurveTo(px(pts[i]), py(pts[i]), xc, yc);
+        }
+        const last = pts[pts.length - 1];
+        ctx.lineTo(px(last), py(last));
+      }
+
+      function renderStrokeSingle(ctx, item, w, h, mirrorX = false) {
         const pts = item.points;
         if (!pts || pts.length === 0) return;
 
@@ -812,7 +1513,7 @@
           ctx.globalCompositeOperation = 'destination-out';
           ctx.strokeStyle = 'rgba(0,0,0,1)';
           ctx.lineWidth = item.size;
-          drawSmoothPath(ctx, pts, w, h);
+          drawSmoothPath(ctx, pts, w, h, mirrorX);
           ctx.stroke();
           ctx.restore();
           return;
@@ -824,17 +1525,16 @@
         if (style === 'neon') {
           ctx.globalAlpha = item.opacity;
           ctx.shadowColor = item.color;
-          ctx.shadowBlur = Math.max(14, item.size * 1.8);
+          ctx.shadowBlur = Math.max(14, item.size * 1.85);
           ctx.strokeStyle = item.color;
           ctx.lineWidth = item.size * 1.25;
-          drawSmoothPath(ctx, pts, w, h);
+          drawSmoothPath(ctx, pts, w, h, mirrorX);
           ctx.stroke();
 
-          // Bright inner white core
           ctx.shadowBlur = 4;
           ctx.strokeStyle = '#ffffff';
           ctx.lineWidth = Math.max(2, item.size * 0.42);
-          drawSmoothPath(ctx, pts, w, h);
+          drawSmoothPath(ctx, pts, w, h, mirrorX);
           ctx.stroke();
         } else if (style === 'rainbow') {
           ctx.globalAlpha = item.opacity;
@@ -842,65 +1542,57 @@
           for (let i = 1; i < pts.length; i++) {
             const p0 = pts[i - 1];
             const p1 = pts[i];
+            const x0 = (mirrorX ? (1 - p0.x) : p0.x) * w;
+            const x1 = (mirrorX ? (1 - p1.x) : p1.x) * w;
             ctx.beginPath();
-            ctx.moveTo(p0.x * w, p0.y * h);
-            ctx.lineTo(p1.x * w, p1.y * h);
+            ctx.moveTo(x0, p0.y * h);
+            ctx.lineTo(x1, p1.y * h);
             ctx.strokeStyle = `hsl(${(item.baseHue + i * 4) % 360}, 95%, 60%)`;
             ctx.stroke();
           }
         } else if (style === 'highlighter') {
-          ctx.globalAlpha = Math.min(0.35, item.opacity * 0.4);
+          ctx.globalAlpha = Math.min(0.34, item.opacity * 0.4);
           ctx.strokeStyle = item.color;
           ctx.lineWidth = item.size * 2.4;
-          drawSmoothPath(ctx, pts, w, h);
+          drawSmoothPath(ctx, pts, w, h, mirrorX);
           ctx.stroke();
         } else if (style === 'sparkle') {
           ctx.globalAlpha = item.opacity;
           ctx.shadowColor = item.color;
           ctx.shadowBlur = 10;
-          // Draw deterministic sparkles stored on each point
           for (const pt of pts) {
             if (!pt.sparkles) continue;
+            const baseX = (mirrorX ? (1 - pt.x) : pt.x) * w;
+            const baseY = pt.y * h;
             for (const sp of pt.sparkles) {
               ctx.fillStyle = sp.white ? '#ffffff' : item.color;
               ctx.beginPath();
-              ctx.arc(pt.x * w + sp.dx, pt.y * h + sp.dy, sp.r, 0, Math.PI * 2);
+              ctx.arc(baseX + (mirrorX ? -sp.dx : sp.dx), baseY + sp.dy, sp.r, 0, Math.PI * 2);
               ctx.fill();
             }
           }
         } else {
-          // Classic smooth pen
           ctx.globalAlpha = item.opacity;
           ctx.strokeStyle = item.color;
           ctx.lineWidth = item.size;
-          drawSmoothPath(ctx, pts, w, h);
+          drawSmoothPath(ctx, pts, w, h, mirrorX);
           ctx.stroke();
         }
 
         ctx.restore();
       }
 
-      // Quadratic Bezier smoothing for silky strokes
-      function drawSmoothPath(ctx, pts, w, h) {
-        ctx.beginPath();
-        if (pts.length === 1) {
-          ctx.arc(pts[0].x * w, pts[0].y * h, 0.5, 0, Math.PI * 2);
-          return;
+      function renderStroke(ctx, item, w, h) {
+        renderStrokeSingle(ctx, item, w, h, false);
+        if (item.symmetry) {
+          renderStrokeSingle(ctx, item, w, h, true);
         }
-        ctx.moveTo(pts[0].x * w, pts[0].y * h);
-        for (let i = 1; i < pts.length - 1; i++) {
-          const xc = ((pts[i].x + pts[i + 1].x) * 0.5) * w;
-          const yc = ((pts[i].y + pts[i + 1].y) * 0.5) * h;
-          ctx.quadraticCurveTo(pts[i].x * w, pts[i].y * h, xc, yc);
-        }
-        const last = pts[pts.length - 1];
-        ctx.lineTo(last.x * w, last.y * h);
       }
 
-      function renderShape(ctx, shape, w, h) {
-        const x1 = shape.x1 * w;
+      function renderShapeSingle(ctx, shape, w, h, mirrorX = false) {
+        const x1 = (mirrorX ? (1 - shape.x1) : shape.x1) * w;
         const y1 = shape.y1 * h;
-        const x2 = shape.x2 * w;
+        const x2 = (mirrorX ? (1 - shape.x2) : shape.x2) * w;
         const y2 = shape.y2 * h;
 
         ctx.save();
@@ -914,7 +1606,7 @@
 
         if (shape.brushStyle === 'neon') {
           ctx.shadowColor = shape.color;
-          ctx.shadowBlur = Math.max(12, shape.size * 1.5);
+          ctx.shadowBlur = Math.max(12, shape.size * 1.6);
         }
 
         ctx.beginPath();
@@ -976,9 +1668,16 @@
         ctx.restore();
       }
 
+      function renderShape(ctx, shape, w, h) {
+        renderShapeSingle(ctx, shape, w, h, false);
+        if (shape.symmetry) {
+          renderShapeSingle(ctx, shape, w, h, true);
+        }
+      }
+
       function redrawAll() {
-        const w = drawCanvas.width;
-        const h = drawCanvas.height;
+        const w = window.innerWidth;
+        const h = window.innerHeight;
         drawCtx.clearRect(0, 0, w, h);
 
         for (const item of history) {
@@ -998,7 +1697,7 @@
         document.getElementById('btn-redo').disabled = redoStack.length === 0;
       }
 
-      // ==================== DRAWING LIFECYCLE (SHARED BY AIR + POINTER) ====================
+      // ==================== DRAWING LIFECYCLE ====================
       function makeSparkles(size) {
         const count = 4;
         const spread = Math.max(10, size * 1.6);
@@ -1017,8 +1716,8 @@
       }
 
       function beginDrawingAt(screenX, screenY) {
-        const nx = screenX / drawCanvas.width;
-        const ny = screenY / drawCanvas.height;
+        const nx = screenX / window.innerWidth;
+        const ny = screenY / window.innerHeight;
         redoStack = [];
 
         if (state.mode === 'shape') {
@@ -1026,6 +1725,7 @@
             kind: 'shape',
             shapeType: state.shapeType,
             filled: state.shapeFilled,
+            symmetry: state.symmetry,
             color: state.color,
             size: state.penSize,
             opacity: state.opacity,
@@ -1042,6 +1742,7 @@
             kind: 'stroke',
             isEraser: state.mode === 'erase',
             brushStyle: state.brushStyle,
+            symmetry: state.symmetry,
             color: state.color,
             size: getActiveSize(),
             opacity: state.opacity,
@@ -1055,16 +1756,16 @@
       }
 
       function continueDrawingAt(screenX, screenY) {
-        const nx = screenX / drawCanvas.width;
-        const ny = screenY / drawCanvas.height;
+        const nx = screenX / window.innerWidth;
+        const ny = screenY / window.innerHeight;
 
         if (state.mode === 'shape' && activeShape) {
           activeShape.x2 = nx;
           activeShape.y2 = ny;
         } else if (activeStroke) {
           const last = activeStroke.points[activeStroke.points.length - 1];
-          const dist = Math.hypot((nx - last.x) * drawCanvas.width, (ny - last.y) * drawCanvas.height);
-          if (dist < 1.5) return; // Skip micro-jitter
+          const dist = Math.hypot((nx - last.x) * window.innerWidth, (ny - last.y) * window.innerHeight);
+          if (dist < 1.5) return;
 
           const pt = { x: nx, y: ny };
           if (!activeStroke.isEraser && activeStroke.brushStyle === 'sparkle') {
@@ -1078,8 +1779,8 @@
       function endDrawing() {
         if (activeShape) {
           const dist = Math.hypot(
-            (activeShape.x2 - activeShape.x1) * drawCanvas.width,
-            (activeShape.y2 - activeShape.y1) * drawCanvas.height
+            (activeShape.x2 - activeShape.x1) * window.innerWidth,
+            (activeShape.y2 - activeShape.y1) * window.innerHeight
           );
           if (dist > 4) {
             history.push(activeShape);
@@ -1091,12 +1792,12 @@
         updateUndoRedoButtons();
       }
 
-      // ==================== MOUSE & TOUCH HYBRID DRAWING ====================
+      // ==================== MOUSE / TOUCH / APPLE PENCIL HYBRID DRAWING ====================
       drawCanvas.addEventListener('pointerdown', (e) => {
         if (e.button !== 0 && e.pointerType === 'mouse') return;
         closePopovers();
         isPointerDrawing = true;
-        drawCanvas.setPointerCapture(e.pointerId);
+        try { drawCanvas.setPointerCapture(e.pointerId); } catch (_) {}
         beginDrawingAt(e.clientX, e.clientY);
       });
 
@@ -1146,7 +1847,6 @@
           dwell.startTime = now;
           dwell.progress = 0;
         } else {
-          // Prevent rapid re-trigger while staying on same button
           if (dwell.triggeredTarget === clickable && now - dwell.lastTriggerTime < DWELL_COOLDOWN_MS) {
             dwell.progress = 0;
             return true;
@@ -1160,40 +1860,141 @@
             dwell.startTime = now + DWELL_COOLDOWN_MS;
             dwell.progress = 0;
             spawnRipple(screenX, screenY);
-            playClickSound(720, 0.06);
+            playClickSound(740, 0.06);
             clickable.click();
           }
         }
         return true;
       }
 
-      // ==================== OVERLAY RENDERING (SKELETON, CURSOR, DWELL RING, SHAPE PREVIEW) ====================
+      // ==================== FULL-AR MID-AIR GESTURE CLASSIFIER ====================
+      function isFingerExtended(lm, tipIdx, pipIdx) {
+        const wrist = lm[0];
+        const tipDist = Math.hypot(lm[tipIdx].x - wrist.x, lm[tipIdx].y - wrist.y);
+        const pipDist = Math.hypot(lm[pipIdx].x - wrist.x, lm[pipIdx].y - wrist.y);
+        return tipDist > pipDist * 1.12;
+      }
+
+      function classifyAirGesture(lm) {
+        const indexExt = isFingerExtended(lm, 8, 6);
+        const middleExt = isFingerExtended(lm, 12, 10);
+        const ringExt = isFingerExtended(lm, 16, 14);
+        const pinkyExt = isFingerExtended(lm, 20, 18);
+
+        if (indexExt && middleExt && !ringExt && !pinkyExt) return 'peace';
+        if (!indexExt && !middleExt && !ringExt && !pinkyExt) return 'fist';
+        return null;
+      }
+
+      function updateMidAirGestures(lm, isHoveringHUD) {
+        if (!state.airGestures || handState.isPinching || isHoveringHUD) {
+          gestureHold.type = null;
+          gestureHold.progress = 0;
+          return;
+        }
+
+        const now = performance.now();
+        if (now - gestureHold.lastTriggeredAt < 1100) {
+          gestureHold.type = null;
+          gestureHold.progress = 0;
+          return;
+        }
+
+        const detected = classifyAirGesture(lm);
+        if (!detected) {
+          gestureHold.type = null;
+          gestureHold.progress = 0;
+          return;
+        }
+
+        const requiredMs = detected === 'peace' ? 800 : 850;
+        if (gestureHold.type !== detected) {
+          gestureHold.type = detected;
+          gestureHold.startTime = now;
+          gestureHold.progress = 0;
+        } else {
+          gestureHold.progress = Math.min(1, (now - gestureHold.startTime) / requiredMs);
+          if (gestureHold.progress >= 1) {
+            gestureHold.lastTriggeredAt = now;
+            gestureHold.type = null;
+            gestureHold.progress = 0;
+
+            if (detected === 'peace') {
+              if (history.length > 0) {
+                performUndo();
+                showToast('✌️ Air Gesture: Undo');
+              } else {
+                showToast('✌️ Nothing to Undo');
+              }
+            } else if (detected === 'fist') {
+              const nextMode = state.mode === 'erase' ? 'draw' : 'erase';
+              setMode(nextMode);
+              playClickSound(600, 0.07);
+              showToast(nextMode === 'erase' ? '✊ Air Gesture: Eraser ON' : '✊ Air Gesture: Brush ON');
+            }
+          }
+        }
+      }
+
+      // ==================== OVERLAY RENDERING ====================
       function renderOverlay() {
-        const w = overlayCanvas.width;
-        const h = overlayCanvas.height;
+        const w = window.innerWidth;
+        const h = window.innerHeight;
         overlayCtx.clearRect(0, 0, w, h);
+
+        // 0. Symmetry Guide Line
+        if (state.symmetry) {
+          overlayCtx.save();
+          overlayCtx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+          overlayCtx.lineWidth = 1.5;
+          overlayCtx.setLineDash([6, 6]);
+          overlayCtx.beginPath();
+          overlayCtx.moveTo(w / 2, 0);
+          overlayCtx.lineTo(w / 2, h);
+          overlayCtx.stroke();
+          overlayCtx.restore();
+        }
 
         // 1. Live Shape Preview
         if (activeShape) {
           renderShape(overlayCtx, activeShape, w, h);
         }
 
-        // 2. MediaPipe Hand Skeleton & Fingertip Cursor
+        // 2. Hand Skeleton, Pinch Tether, Fingertip Cursor, Dwell Ring & Gesture Badge
         if (handState.detected && handState.landmarks) {
           if (state.showSkeleton) {
-            drawSubtleHandSkeleton(overlayCtx, handState.landmarks, w, h);
+            drawSubtleHandSkeleton(overlayCtx, handState.landmarks);
           }
 
           const cx = handState.smoothX;
           const cy = handState.smoothY;
+          const tx = handState.thumbX;
+          const ty = handState.thumbY;
           const radius = Math.max(8, getActiveSize() / 2);
 
           overlayCtx.save();
-          // Outer cursor ring
+
+          // Visual Pinch Proximity Tether
+          if (handState.pinchRatio < 0.72) {
+            const strength = Math.max(0, Math.min(1, (0.72 - handState.pinchRatio) / 0.36));
+            overlayCtx.beginPath();
+            overlayCtx.moveTo(tx, ty);
+            overlayCtx.lineTo(cx, cy);
+            overlayCtx.strokeStyle = handState.isPinching
+              ? '#ffffff'
+              : `rgba(56, 189, 248, ${0.25 + strength * 0.65})`;
+            overlayCtx.lineWidth = handState.isPinching ? 3.5 : 2;
+            overlayCtx.shadowColor = '#38BDF8';
+            overlayCtx.shadowBlur = handState.isPinching ? 14 : 6;
+            overlayCtx.stroke();
+            overlayCtx.shadowBlur = 0;
+          }
+
+          // Cursor Ring
           overlayCtx.beginPath();
           overlayCtx.arc(cx, cy, radius, 0, Math.PI * 2);
           if (state.mode === 'erase') {
-            overlayCtx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+            overlayCtx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
             overlayCtx.lineWidth = 2;
             overlayCtx.setLineDash([4, 4]);
             overlayCtx.stroke();
@@ -1214,9 +2015,9 @@
           overlayCtx.fillStyle = '#ffffff';
           overlayCtx.fill();
 
-          // Radial Dwell-Click Progress Ring
+          // Air-Touch Dwell Progress Ring
           if (dwell.progress > 0.02) {
-            const ringR = 24;
+            const ringR = 25;
             overlayCtx.beginPath();
             overlayCtx.arc(cx, cy, ringR, 0, Math.PI * 2);
             overlayCtx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
@@ -1224,54 +2025,76 @@
             overlayCtx.stroke();
 
             overlayCtx.beginPath();
-            overlayCtx.arc(
-              cx, cy, ringR,
-              -Math.PI / 2,
-              -Math.PI / 2 + dwell.progress * Math.PI * 2
-            );
+            overlayCtx.arc(cx, cy, ringR, -Math.PI / 2, -Math.PI / 2 + dwell.progress * Math.PI * 2);
             overlayCtx.strokeStyle = '#38BDF8';
             overlayCtx.lineWidth = 4;
             overlayCtx.lineCap = 'round';
             overlayCtx.shadowColor = '#38BDF8';
-            overlayCtx.shadowBlur = 10;
+            overlayCtx.shadowBlur = 12;
             overlayCtx.stroke();
           }
+
+          // Mid-Air Gesture Hold Progress Ring
+          if (gestureHold.type && gestureHold.progress > 0.06) {
+            const gx = cx;
+            const gy = Math.max(84, cy - 48);
+            const gR = 22;
+
+            overlayCtx.shadowBlur = 0;
+            overlayCtx.beginPath();
+            overlayCtx.arc(gx, gy, gR, 0, Math.PI * 2);
+            overlayCtx.fillStyle = 'rgba(15, 18, 28, 0.8)';
+            overlayCtx.fill();
+            overlayCtx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+            overlayCtx.lineWidth = 3;
+            overlayCtx.stroke();
+
+            overlayCtx.beginPath();
+            overlayCtx.arc(gx, gy, gR, -Math.PI / 2, -Math.PI / 2 + gestureHold.progress * Math.PI * 2);
+            overlayCtx.strokeStyle = gestureHold.type === 'peace' ? '#34D399' : '#F59E0B';
+            overlayCtx.lineWidth = 3.5;
+            overlayCtx.lineCap = 'round';
+            overlayCtx.stroke();
+
+            overlayCtx.font = '15px sans-serif';
+            overlayCtx.textAlign = 'center';
+            overlayCtx.textBaseline = 'middle';
+            overlayCtx.fillStyle = '#ffffff';
+            overlayCtx.fillText(gestureHold.type === 'peace' ? '✌️' : '✊', gx, gy + 1);
+          }
+
           overlayCtx.restore();
         }
       }
 
-      function drawSubtleHandSkeleton(ctx, landmarks, w, h) {
-        const mapX = (x) => (state.mirrored ? 1 - x : x) * w;
-        const mapY = (y) => y * h;
-
+      function drawSubtleHandSkeleton(ctx, landmarks) {
         ctx.save();
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.42)';
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.44)';
         ctx.lineWidth = 1.8;
         ctx.lineCap = 'round';
 
         if (typeof HAND_CONNECTIONS !== 'undefined') {
           for (const [startIdx, endIdx] of HAND_CONNECTIONS) {
-            const a = landmarks[startIdx];
-            const b = landmarks[endIdx];
+            const a = mapVideoNormToScreen(landmarks[startIdx].x, landmarks[startIdx].y);
+            const b = mapVideoNormToScreen(landmarks[endIdx].x, landmarks[endIdx].y);
             ctx.beginPath();
-            ctx.moveTo(mapX(a.x), mapY(a.y));
-            ctx.lineTo(mapX(b.x), mapY(b.y));
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
             ctx.stroke();
           }
         }
 
         for (let i = 0; i < landmarks.length; i++) {
-          const lm = landmarks[i];
+          const p = mapVideoNormToScreen(landmarks[i].x, landmarks[i].y);
           const isTip = i === 4 || i === 8;
           ctx.beginPath();
-          ctx.arc(mapX(lm.x), mapY(lm.y), isTip ? 4.5 : 2.2, 0, Math.PI * 2);
+          ctx.arc(p.x, p.y, isTip ? 4.5 : 2.2, 0, Math.PI * 2);
           ctx.fillStyle = isTip ? '#38BDF8' : 'rgba(255, 255, 255, 0.72)';
           ctx.fill();
         }
         ctx.restore();
       }
 
-      // Animation loop for smooth overlay updates (even when drawing shapes via mouse)
       function overlayLoop() {
         renderOverlay();
         requestAnimationFrame(overlayLoop);
@@ -1290,10 +2113,7 @@
         document.getElementById('btn-mode-erase').classList.toggle('active', newMode === 'erase');
 
         brushStyleBar.classList.toggle('hidden', newMode !== 'draw');
-        brushStyleBar.classList.toggle('flex', newMode === 'draw');
-
         shapeQuickBar.classList.toggle('hidden', newMode !== 'shape');
-        shapeQuickBar.classList.toggle('flex', newMode === 'shape');
 
         if (newMode !== 'shape') shapePopover.classList.add('hidden');
         syncSizeUI();
@@ -1302,26 +2122,33 @@
       function setColor(hex) {
         state.color = hex;
         document.getElementById('native-color-picker').value = hex;
-        document.querySelectorAll('.color-swatch').forEach(btn => {
+        document.querySelectorAll('.color-swatch').forEach((btn) => {
           btn.classList.toggle('active', btn.dataset.color?.toLowerCase() === hex.toLowerCase());
         });
         if (state.mode === 'erase') setMode('draw');
+      }
+
+      function setActiveSize(val) {
+        const clamped = Math.max(2, Math.min(64, val));
+        if (state.mode === 'erase') state.eraserSize = clamped;
+        else state.penSize = clamped;
+        syncSizeUI();
       }
 
       function syncSizeUI() {
         const activeSize = getActiveSize();
         document.getElementById('size-slider').value = activeSize;
         document.getElementById('size-readout').textContent = `${activeSize}px`;
-        document.querySelectorAll('[data-size]').forEach(btn => {
+        document.querySelectorAll('[data-size]').forEach((btn) => {
           btn.classList.toggle('active', Number(btn.dataset.size) === activeSize);
         });
       }
 
-      // Populate 16-Color Popover Grid
+      // Populate 16-Color Palette Grid
       const paletteGrid = document.getElementById('palette-grid');
-      PALETTE_16.forEach(hex => {
+      PALETTE_16.forEach((hex) => {
         const btn = document.createElement('button');
-        btn.className = 'color-swatch mx-auto';
+        btn.className = 'color-swatch';
         btn.style.background = hex;
         btn.dataset.color = hex;
         btn.dataset.arClickable = 'true';
@@ -1333,25 +2160,34 @@
         paletteGrid.appendChild(btn);
       });
 
-      // Mode buttons
+      // Mode Buttons
       document.getElementById('btn-mode-draw').addEventListener('click', () => { setMode('draw'); playClickSound(); });
       document.getElementById('btn-mode-shape').addEventListener('click', () => {
         setMode('shape');
         shapePopover.classList.remove('hidden');
+        palettePopover.classList.add('hidden');
         playClickSound();
       });
       document.getElementById('btn-mode-erase').addEventListener('click', () => { setMode('erase'); playClickSound(); });
 
-      // Brush style buttons
-      document.querySelectorAll('[data-brush]').forEach(btn => {
+      // Brush Styles
+      document.querySelectorAll('[data-brush]').forEach((btn) => {
         btn.addEventListener('click', () => {
           state.brushStyle = btn.dataset.brush;
-          document.querySelectorAll('[data-brush]').forEach(b => b.classList.toggle('active', b === btn));
+          document.querySelectorAll('[data-brush]').forEach((b) => b.classList.toggle('active', b === btn));
           playClickSound(700);
         });
       });
 
-      // Shape popover controls
+      // Symmetry Toggle
+      document.getElementById('btn-symmetry').addEventListener('click', (e) => {
+        state.symmetry = !state.symmetry;
+        e.currentTarget.classList.toggle('active', state.symmetry);
+        showToast(state.symmetry ? 'Mirror Symmetry ON' : 'Mirror Symmetry OFF');
+        playClickSound(690);
+      });
+
+      // Shapes Popover
       document.getElementById('btn-open-shapes').addEventListener('click', () => {
         shapePopover.classList.toggle('hidden');
         palettePopover.classList.add('hidden');
@@ -1359,11 +2195,11 @@
       });
       document.getElementById('btn-close-shapes').addEventListener('click', () => shapePopover.classList.add('hidden'));
 
-      document.querySelectorAll('[data-shape]').forEach(btn => {
+      document.querySelectorAll('[data-shape]').forEach((btn) => {
         btn.addEventListener('click', () => {
           state.shapeType = btn.dataset.shape;
           document.getElementById('active-shape-label').textContent = btn.querySelector('span').textContent;
-          document.querySelectorAll('[data-shape]').forEach(b => b.classList.toggle('active', b === btn));
+          document.querySelectorAll('[data-shape]').forEach((b) => b.classList.toggle('active', b === btn));
           shapePopover.classList.add('hidden');
           playClickSound(740);
         });
@@ -1376,15 +2212,10 @@
         playClickSound();
       });
 
-      // Quick color swatches
-      document.querySelectorAll('#quick-swatches [data-color]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          setColor(btn.dataset.color);
-          playClickSound(640);
-        });
+      // Colors & Palette Popover
+      document.querySelectorAll('#quick-swatches [data-color]').forEach((btn) => {
+        btn.addEventListener('click', () => { setColor(btn.dataset.color); playClickSound(640); });
       });
-
-      // Palette popover & native picker
       document.getElementById('btn-open-palette').addEventListener('click', () => {
         palettePopover.classList.toggle('hidden');
         shapePopover.classList.add('hidden');
@@ -1393,25 +2224,15 @@
       document.getElementById('btn-close-palette').addEventListener('click', () => palettePopover.classList.add('hidden'));
       document.getElementById('native-color-picker').addEventListener('input', (e) => setColor(e.target.value));
 
-      // Size presets & slider
-      document.querySelectorAll('[data-size]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const val = Number(btn.dataset.size);
-          if (state.mode === 'erase') state.eraserSize = val;
-          else state.penSize = val;
-          syncSizeUI();
-          playClickSound(580);
-        });
+      // Sizes
+      document.querySelectorAll('[data-size]').forEach((btn) => {
+        btn.addEventListener('click', () => { setActiveSize(Number(btn.dataset.size)); playClickSound(580); });
       });
+      document.getElementById('size-slider').addEventListener('input', (e) => setActiveSize(Number(e.target.value)));
+      document.getElementById('btn-size-minus').addEventListener('click', () => { setActiveSize(getActiveSize() - 4); playClickSound(520); });
+      document.getElementById('btn-size-plus').addEventListener('click', () => { setActiveSize(getActiveSize() + 4); playClickSound(680); });
 
-      document.getElementById('size-slider').addEventListener('input', (e) => {
-        const val = Number(e.target.value);
-        if (state.mode === 'erase') state.eraserSize = val;
-        else state.penSize = val;
-        syncSizeUI();
-      });
-
-      // Opacity cycle
+      // Opacity
       document.getElementById('btn-opacity').addEventListener('click', (e) => {
         const idx = OPACITY_LEVELS.indexOf(state.opacity);
         state.opacity = OPACITY_LEVELS[(idx + 1) % OPACITY_LEVELS.length];
@@ -1437,7 +2258,6 @@
       document.getElementById('btn-undo').addEventListener('click', performUndo);
       document.getElementById('btn-redo').addEventListener('click', performRedo);
 
-      // Keyboard shortcuts (Ctrl+Z / Ctrl+Y)
       window.addEventListener('keydown', (e) => {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
           e.preventDefault();
@@ -1449,7 +2269,7 @@
         }
       });
 
-      // Clear Canvas Modal
+      // Clear Modal
       document.getElementById('btn-clear').addEventListener('click', () => {
         closePopovers();
         clearModal.classList.remove('hidden');
@@ -1465,29 +2285,26 @@
         playClickSound(440);
       });
 
-      // Snapshot / Export PNG
+      // Snapshot / Export PNG (iPad Safari compatible)
       document.getElementById('btn-export').addEventListener('click', () => {
         try {
-          // Trigger camera flash
           flashOverlay.classList.add('flash');
-          setTimeout(() => flashOverlay.classList.remove('flash'), 60);
+          setTimeout(() => flashOverlay.classList.remove('flash'), 70);
           playClickSound(880, 0.08);
 
           const exportCanvas = document.createElement('canvas');
           exportCanvas.width = drawCanvas.width;
           exportCanvas.height = drawCanvas.height;
           const eCtx = exportCanvas.getContext('2d');
-
           const bgMode = BG_MODES[state.bgModeIndex].id;
 
           if (bgMode === 'dark') {
-            eCtx.fillStyle = '#0b0e17';
+            eCtx.fillStyle = '#090c14';
             eCtx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
           } else if (bgMode === 'whiteboard') {
             eCtx.fillStyle = '#f8fafc';
             eCtx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
           } else if (state.cameraReady && videoEl.videoWidth > 0) {
-            // Draw video frame covering export canvas
             eCtx.save();
             if (state.mirrored) {
               eCtx.translate(exportCanvas.width, 0);
@@ -1507,21 +2324,23 @@
             eCtx.restore();
 
             if (bgMode === 'ar-dim') {
-              eCtx.fillStyle = 'rgba(6, 8, 14, 0.55)';
+              eCtx.fillStyle = 'rgba(6, 9, 16, 0.56)';
               eCtx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
             }
           } else {
-            eCtx.fillStyle = '#0b0e17';
+            eCtx.fillStyle = '#090c14';
             eCtx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
           }
 
-          // Composite persistent artwork on top
           eCtx.drawImage(drawCanvas, 0, 0);
 
+          const dataUrl = exportCanvas.toDataURL('image/png');
           const link = document.createElement('a');
           link.download = `AirCanvas-AR-${Date.now()}.png`;
-          link.href = exportCanvas.toDataURL('image/png');
+          link.href = dataUrl;
+          document.body.appendChild(link);
           link.click();
+          document.body.removeChild(link);
           showToast('Snapshot saved as PNG');
         } catch (err) {
           console.error('Export failed:', err);
@@ -1529,7 +2348,7 @@
         }
       });
 
-      // Bottom-Right Compact Controls
+      // Bottom-Right Studio Controls
       function applyBackgroundMode(index) {
         state.bgModeIndex = index % BG_MODES.length;
         const mode = BG_MODES[state.bgModeIndex];
@@ -1540,6 +2359,23 @@
       document.getElementById('btn-bg-mode').addEventListener('click', () => {
         applyBackgroundMode(state.bgModeIndex + 1);
         showToast(`Background: ${BG_MODES[state.bgModeIndex].label}`);
+        playClickSound();
+      });
+
+      document.getElementById('btn-flip-camera').addEventListener('click', () => {
+        state.facingMode = state.facingMode === 'user' ? 'environment' : 'user';
+        state.mirrored = state.facingMode === 'user';
+        videoEl.classList.toggle('mirrored', state.mirrored);
+        document.getElementById('btn-mirror').classList.toggle('active', state.mirrored);
+        showToast(state.facingMode === 'user' ? 'Front Camera (Selfie AR)' : 'Rear Camera (World AR)');
+        playClickSound(680);
+        startCamera();
+      });
+
+      document.getElementById('btn-air-gestures').addEventListener('click', (e) => {
+        state.airGestures = !state.airGestures;
+        e.currentTarget.classList.toggle('active', state.airGestures);
+        showToast(state.airGestures ? 'Air Gestures ON (✌️ Undo • ✊ Eraser)' : 'Air Gestures OFF');
         playClickSound();
       });
 
@@ -1589,14 +2425,14 @@
       document.getElementById('btn-close-help').addEventListener('click', () => helpModal.classList.add('hidden'));
       document.getElementById('btn-help-gotit').addEventListener('click', () => helpModal.classList.add('hidden'));
 
-      // Camera Fallback Banner
+      // Camera Banner
       document.getElementById('btn-dismiss-banner').addEventListener('click', () => cameraBanner.classList.add('hidden'));
       document.getElementById('btn-retry-camera').addEventListener('click', () => {
         cameraBanner.classList.add('hidden');
         startCamera();
       });
 
-      // ==================== MEDIAPIPE HANDS INTEGRATION ====================
+      // ==================== MEDIAPIPE HANDS + IPAD SAFARI CAMERA ENGINE ====================
       let handsInstance = null;
       let activeMediaStream = null;
       let handLoopRafId = null;
@@ -1609,33 +2445,101 @@
           handState.detected = true;
           handState.landmarks = lm;
 
-          const w = window.innerWidth;
-          const h = window.innerHeight;
+          const indexPt = mapVideoNormToScreen(lm[8].x, lm[8].y);
+          const thumbPt = mapVideoNormToScreen(lm[4].x, lm[4].y);
+          handState.thumbX = thumbPt.x;
+          handState.thumbY = thumbPt.y;
 
-          // Index fingertip (8) mapped to screen coordinates
-          const rawX = (state.mirrored ? 1 - lm[8].x : lm[8].x) * w;
-          const rawY = lm[8].y * h;
-
-          // Exponential Moving Average (EMA) smoothing
-          const alpha = state.smoothing ? 0.34 : 0.85;
+          // EMA Smoothing
+          const alpha = state.smoothing ? 0.36 : 0.86;
           if (!handState.hasSmooth) {
-            handState.smoothX = rawX;
-            handState.smoothY = rawY;
+            handState.smoothX = indexPt.x;
+            handState.smoothY = indexPt.y;
             handState.hasSmooth = true;
           } else {
-            handState.smoothX += (rawX - handState.smoothX) * alpha;
-            handState.smoothY += (rawY - handState.smoothY) * alpha;
+            handState.smoothX += (indexPt.x - handState.smoothX) * alpha;
+            handState.smoothY += (indexPt.y - handState.smoothY) * alpha;
           }
+
+          // Scale-Invariant Pinch Ratio (Pinch distance / Palm scale)
+          const palmScale = Math.max(0.05, Math.hypot(lm[0].x - lm[9].x, lm[0].y - lm[9].y));
+          const pinchNorm = Math.hypot(lm[8].x - lm[4].x, lm[8].y - lm[4].y) / palmScale;
+          handState.pinchRatio = pinchNorm;
+
+          // Hysteresis prevents flickering while drawing
+          const wasPinching = handState.isPinching;
+          const nowPinching = wasPinching ? pinchNorm < 0.48 : pinchNorm < 0.36;
+          handState.isPinching = nowPinching;
+
+          const modalOpen = !clearModal.classList.contains('hidden') || !helpModal.classList.contains('hidden');
+
+          // Air-Hover HUD interaction when not pinching
+          let hoveringHUD = false;
+          if (!nowPinching) {
+            hoveringHUD = handleAirHover(handState.smoothX, handState.smoothY);
+          } else {
+            clearDwellHover();
+          }
+
+          // Mid-Air Gestures (Peace = Undo, Fist = Eraser Toggle)
+          if (!modalOpen) {
+            updateMidAirGestures(lm, hoveringHUD);
+          }
+
+          // Pinch Drawing Lifecycle
+          if (!modalOpen && !hoveringHUD) {
+            if (nowPinching && !wasPinching) {
+              closePopovers();
+              beginDrawingAt(handState.smoothX, handState.smoothY);
+            } else if (nowPinching && wasPinching) {
+              continueDrawingAt(handState.smoothX, handState.smoothY);
+            } else if (!nowPinching && wasPinching) {
+              endDrawing();
+            }
+          } else if (wasPinching) {
+            endDrawing();
+          }
+
+          // Live Status Pill Updates
+          if (hoveringHUD) {
+            setStatus('Air-Touch Hover • Hold to click button', 'dot-sky', false);
+          } else if (gestureHold.type === 'peace') {
+            setStatus('✌️ Holding Peace Sign → Undo...', 'dot-emerald', true);
+          } else if (gestureHold.type === 'fist') {
+            setStatus('✊ Holding Fist → Toggle Eraser...', 'dot-amber', true);
+          } else if (nowPinching) {
+            const label = state.mode === 'erase' ? 'Erasing' : (state.mode === 'shape' ? `Dragging ${state.shapeType}` : 'Drawing');
+            setStatus(`Pinch Active • ${label}`, 'dot-sky', false);
+          } else {
+            setStatus('Hand Tracked • Pinch to draw • Hover HUD to click', 'dot-emerald', false);
+          }
+        } else {
+          if (handState.isPinching) {
+            endDrawing();
+          }
+          handState.detected = false;
+          handState.isPinching = false;
+          handState.hasSmooth = false;
+          handState.landmarks = null;
+          clearDwellHover();
+          gestureHold.type = null;
+          gestureHold.progress = 0;
+
+          if (state.cameraReady) {
+            setStatus('Show your hand to camera • Or draw with touch/mouse', 'dot-emerald', false);
+          }
+        }
+      }
 
       async function acquireCameraStream() {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
           throw new Error('getUserMedia is not supported in this browser or context');
         }
 
-        // Progressive fallback chain to avoid OverconstrainedError across devices
+        const facing = state.facingMode;
         const constraintPresets = [
-          { video: { facingMode: { ideal: 'user' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
-          { video: { facingMode: { ideal: 'user' } }, audio: false },
+          { video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
+          { video: { facingMode: { ideal: facing } }, audio: false },
           { video: true, audio: false }
         ];
 
@@ -1645,7 +2549,6 @@
             return await navigator.mediaDevices.getUserMedia(constraints);
           } catch (err) {
             lastErr = err;
-            // Stop retrying if the user explicitly denied permission or no camera exists
             if (err.name === 'NotAllowedError' || err.name === 'NotFoundError') {
               throw err;
             }
@@ -1684,7 +2587,7 @@
       }
 
       async function startCamera() {
-        setStatus('Starting camera & MediaPipe Hands...', 'bg-amber-400', true);
+        setStatus('Starting camera & MediaPipe Hands...', 'dot-amber', true);
         stopCameraLoop();
 
         try {
@@ -1706,7 +2609,15 @@
           }
 
           activeMediaStream = await acquireCameraStream();
+          videoEl.setAttribute('playsinline', '');
+          videoEl.setAttribute('webkit-playsinline', '');
+          videoEl.muted = true;
           videoEl.srcObject = activeMediaStream;
+
+          await new Promise((resolve) => {
+            if (videoEl.readyState >= 1) return resolve();
+            videoEl.onloadedmetadata = () => resolve();
+          });
           await videoEl.play();
 
           state.cameraReady = true;
@@ -1715,19 +2626,18 @@
             autoSwitchedToStudio = false;
           }
           cameraBanner.classList.add('hidden');
-          setStatus('AR Ready • Pinch thumb + index to draw', 'bg-emerald-400', false);
+          setStatus('AR Ready • Pinch thumb + index to draw', 'dot-emerald', false);
           startHandTrackingLoop();
         } catch (err) {
           console.warn('Camera initialization failed, switching to Studio fallback:', err);
           state.cameraReady = false;
           stopCameraLoop();
-          // Switch to Dark Studio automatically so user can draw right away
           if (state.bgModeIndex === 0) {
             applyBackgroundMode(2);
             autoSwitchedToStudio = true;
           }
           cameraBanner.classList.remove('hidden');
-          setStatus('Mouse/Touch Studio Mode Ready (No Camera)', 'bg-amber-400', false);
+          setStatus('Studio Mode Ready • Draw with Apple Pencil, Touch, or Mouse', 'dot-amber', false);
         }
       }
 
